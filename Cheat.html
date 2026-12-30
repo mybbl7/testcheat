@@ -122,7 +122,11 @@
             function log(Name, Type, PrevValue, NewValue, ID) {
                 var CT = new Date();
                 if (PrevValue != NewValue) {
+                    var category = Type === 'Switch' ? 'switches' : Type === 'Variable' ? 'variables' : 'items';
                     var entry = $('<div class="logEntry"></div>');
+                    entry.attr('data-category', category);
+                    var activeCategory = $('.logFilter.active').attr('data-category') || 'all';
+                    entry.toggleClass('logEntryFiltered', activeCategory !== 'all' && activeCategory !== category);
                     var openButton = $('<button type="button" class="logEntryOpen"></button>')
                         .attr('data-type', Type)
                         .attr('data-id', ID)
@@ -146,6 +150,20 @@
                     $('.logText').scrollTop($('.logText')[0].scrollHeight - $('.logText').height());
                 }
             }
+            function filterLog(category) {
+                $('.logFilter')
+                    .removeClass('active')
+                    .attr('aria-pressed', 'false')
+                    .filter('[data-category="' + category + '"]')
+                    .addClass('active')
+                    .attr('aria-pressed', 'true');
+                $('.logEntry').each(function () {
+                    $(this).toggleClass('logEntryFiltered', category !== 'all' && $(this).attr('data-category') !== category);
+                });
+            }
+            $(document).on('click', '.logFilter', function () {
+                filterLog($(this).attr('data-category'));
+            });
             $(document).on('click', '.logEntryOpen', function () {
                 var tabByType = {
                     Variable: 'variableLoader',
@@ -2769,10 +2787,37 @@ function populateItems(file, target, isSwitch) {
     .logText {
         margin: 0;
         width: 100%;
-        height: calc(100% - 80px);
+        height: calc(100% - 110px);
         overflow-y: auto;
         white-space: normal;
     }
+
+    .logFilters {
+        display: flex;
+        gap: 5px;
+        width: 100%;
+        margin: 8px 0;
+    }
+
+    .logFilter {
+        flex: 1;
+        padding: 5px;
+        border: 1px solid #173C4F;
+        border-radius: 2px;
+        background-color: #387EA3;
+        color: #0A344A;
+        font: inherit;
+        cursor: pointer;
+    }
+
+        .logFilter:hover, .logFilter.active {
+            background-color: #326D8C;
+        }
+
+        .logFilter:focus-visible {
+            outline: 2px solid #55A2CB;
+            outline-offset: 1px;
+        }
 
     .logEntry {
         display: flex;
@@ -2782,6 +2827,10 @@ function populateItems(file, target, isSwitch) {
         float: none;
         width: 100%;
         padding: 5px;
+    }
+
+    .logEntry.logEntryFiltered {
+        display: none;
     }
 
     .logEntryOpen, .logEventSearch {
@@ -3144,7 +3193,13 @@ function populateItems(file, target, isSwitch) {
             <label>
                 <fieldset>
                     <span class="title">Log</span>
-                    <span class="description">Shows a detailed log of changes to variables, switches and items.</span>
+                    <span class="description">Shows changes to switches, variables, and items (including weapons and armors).</span>
+                    <div class="logFilters" role="group" aria-label="Filter log entries">
+                        <button type="button" class="logFilter active" data-category="all" aria-pressed="true">All</button>
+                        <button type="button" class="logFilter" data-category="switches" aria-pressed="false">Switches</button>
+                        <button type="button" class="logFilter" data-category="variables" aria-pressed="false">Variables</button>
+                        <button type="button" class="logFilter" data-category="items" aria-pressed="false">Items</button>
+                    </div>
                     <div class="logText" role="log" aria-live="polite"></div>
                 </fieldset>
             </label>
