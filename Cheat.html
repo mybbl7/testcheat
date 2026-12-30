@@ -164,6 +164,34 @@
             $(document).on('click', '.logFilter', function () {
                 filterLog($(this).attr('data-category'));
             });
+            var itemSortOrder = {};
+            function sortItems(target, sortByAmount) {
+                var rows = $(target).children('.item').get();
+                rows.sort(function (a, b) {
+                    if (sortByAmount) {
+                        var amountA = Number($(a).children('.itemName').children('.itemHas').attr('data-has'));
+                        var amountB = Number($(b).children('.itemName').children('.itemHas').attr('data-has'));
+                        if (!Number.isFinite(amountA)) amountA = 0;
+                        if (!Number.isFinite(amountB)) amountB = 0;
+                        if (amountA !== amountB) return amountB - amountA;
+                    }
+                    return Number($(a).attr('data-id')) - Number($(b).attr('data-id'));
+                });
+                $.each(rows, function (index, row) {
+                    $(target).append(row);
+                });
+            }
+            function applyItemSorts() {
+                $.each(itemSortOrder, function (target, sortByAmount) {
+                    sortItems(target, sortByAmount);
+                });
+            }
+            $(document).on('click', '.itemSortButton', function () {
+                var target = $(this).attr('data-sort-target');
+                var sortByAmount = $(this).attr('data-sort-order') === 'amount';
+                itemSortOrder[target] = sortByAmount;
+                sortItems(target, sortByAmount);
+            });
             $(document).on('click', '.logEntryOpen', function () {
                 var tabByType = {
                     Variable: 'variableLoader',
@@ -670,6 +698,7 @@
                         }
                     });
                 }
+                applyItemSorts();
             }
             function getMaps() {
                 $.each(opener.$dataMapInfos, function (i, obj) {
@@ -778,6 +807,7 @@
                     });
                 }
                 log(inName, logType, PrevValue, inPosession, id);
+                applyItemSorts();
             }
             //       (ID of item, Amount ot add)
             function addItem(id, value, fileType, set, isBoolean) {
@@ -971,6 +1001,7 @@
                     var CurrentItem = $(this).children('a').last();
                     addItem(CurrentItem.attr('data-id'), 1, CurrentItem.attr('data-type'));
                 });
+                applyItemSorts();
             });
 
             $(document).on('click', '.config', function () {
@@ -1175,7 +1206,7 @@ function populateItems(file, target, isSwitch) {
     isSwitch = isSwitch || false;
 
     // Clear only the target loader (avoid wiping other tabs)
-    $(target).empty();
+    $(target).children('.item').remove();
 
     // Determine the filename (e.g., "system.json", "weapons.json")
     var fileType = file.substring(file.lastIndexOf('/') + 1);
@@ -2106,6 +2137,27 @@ function populateItems(file, target, isSwitch) {
         overflow: hidden;
         text-overflow: ellipsis;
     }
+
+    .itemSortControls {
+        display: flex;
+        clear: both;
+        gap: 5px;
+        padding: 5px;
+    }
+
+    .itemSortButton {
+        flex: 1;
+        padding: 5px;
+        border: 1px solid #236F98;
+        background-color: #387EA3;
+        color: #0A344A;
+        font: inherit;
+        cursor: pointer;
+    }
+
+        .itemSortButton:hover, .itemSortButton:focus {
+            background-color: #3F7693;
+        }
 
         .item span.itemName b {
             float: left;
@@ -3087,10 +3139,30 @@ function populateItems(file, target, isSwitch) {
         <span class="headerCol" data-toggle="favoriteLoader"><i class="fas fa-heart"></i>&nbsp;Favorites</span>
     </div>
     <div class="right">
-        <div id="weaponLoader"></div>
-        <div id="armorLoader"></div>
-        <div id="itemLoader"></div>
-        <div id="variableLoader"></div>
+        <div id="weaponLoader">
+            <div class="itemSortControls">
+                <button type="button" class="itemSortButton" data-sort-target="#weaponLoader" data-sort-order="amount">Biggest first</button>
+                <button type="button" class="itemSortButton" data-sort-target="#weaponLoader" data-sort-order="default">Default order</button>
+            </div>
+        </div>
+        <div id="armorLoader">
+            <div class="itemSortControls">
+                <button type="button" class="itemSortButton" data-sort-target="#armorLoader" data-sort-order="amount">Biggest first</button>
+                <button type="button" class="itemSortButton" data-sort-target="#armorLoader" data-sort-order="default">Default order</button>
+            </div>
+        </div>
+        <div id="itemLoader">
+            <div class="itemSortControls">
+                <button type="button" class="itemSortButton" data-sort-target="#itemLoader" data-sort-order="amount">Biggest first</button>
+                <button type="button" class="itemSortButton" data-sort-target="#itemLoader" data-sort-order="default">Default order</button>
+            </div>
+        </div>
+        <div id="variableLoader">
+            <div class="itemSortControls">
+                <button type="button" class="itemSortButton" data-sort-target="#variableLoader" data-sort-order="amount">Biggest first</button>
+                <button type="button" class="itemSortButton" data-sort-target="#variableLoader" data-sort-order="default">Default order</button>
+            </div>
+        </div>
         <div id="switchLoader"></div>
         <div id="actorLoader">
             <div class="playerControl">
