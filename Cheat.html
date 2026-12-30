@@ -57,6 +57,7 @@
                 var toggleObject = $(this).attr('data-toggle');
                 if (toggleObject === 'experimentalLoader') {
                     refreshBattlerHpControls();
+                    CheckEncounterState();
                 }
                 if (toggleObject == 'actorLoader') {
                     //addActors();
@@ -112,6 +113,7 @@
                     CheckNoclip();
                     CheckAutoWin();
                     CheckExtraOptions();
+                    CheckEncounterState();
                     ReloadItemData();
                     try {
                         //opener.SceneManager.resume();
@@ -1517,6 +1519,14 @@ function populateItems(file, target, isSwitch) {
                     case 'GiveInstantKillSkill':
                         teachInstantKillSkillToAllActors();
                         break;
+                    case 'ToggleRandomEncounters':
+                        if (opener.$gameSystem.isEncounterEnabled()) {
+                            opener.$gameSystem.disableEncounter();
+                        } else {
+                            opener.$gameSystem.enableEncounter();
+                        }
+                        CheckEncounterState();
+                        break;
                     case 'CaptureScreenshot':
                         captureGameScreenshot();
                         break;
@@ -1578,6 +1588,20 @@ function populateItems(file, target, isSwitch) {
                         return;
                     }
                     $('<p></p>').text('Apply the same HP target to every member of this team:').appendTo(team);
+                    var resourceActions = $('<div class="hpPresets"></div>').appendTo(team);
+                    $.each(['mp', 'tp'], function (resourceIndex, resource) {
+                        var gainMethod = resource === 'mp' ? 'gainMp' : 'gainTp';
+                        var available = group.battlers.some(function (battler) {
+                            return typeof battler[gainMethod] === 'function' && isFinite(Number(battler[resource]));
+                        });
+                        if (!available) return;
+                        $('<button type="button" class="hpPreset hpSetResourceZero"></button>')
+                            .attr('data-resource', resource)
+                            .attr('data-target-type', group.type)
+                            .text('Set ' + resource.toUpperCase() + ' to 0')
+                            .appendTo(resourceActions);
+                    });
+                    if (!resourceActions.children().length) resourceActions.remove();
                     var presets = $('<div class="hpPresets"></div>').appendTo(team);
                     $('<button type="button" class="hpPreset"></button>')
                         .attr('data-mode', 'value')
@@ -1618,6 +1642,10 @@ function populateItems(file, target, isSwitch) {
                 refreshBattlerHpControls();
             }
             $(document).on('click', '.hpPreset', function () {
+                if ($(this).hasClass('hpSetResourceZero')) {
+                    setBattlerTeamResource($(this).attr('data-target-type'), $(this).attr('data-resource'));
+                    return;
+                }
                 var team = $(this).closest('.hpTeam');
                 setBattlerTeamHp(team.attr('data-target-type'), $(this).attr('data-mode'), $(this).attr('data-value'));
             });
@@ -1631,6 +1659,25 @@ function populateItems(file, target, isSwitch) {
                 }
                 setBattlerTeamHp(team.attr('data-target-type'), isPercent ? 'percent' : 'value', input.val());
             });
+            function setBattlerTeamResource(type, resource) {
+                var battlers = getHpTeam(type);
+                var method = resource === 'mp' ? 'gainMp' : 'gainTp';
+                $.each(battlers, function (index, battler) {
+                    var current = Number(battler[resource]);
+                    if (typeof battler[method] === 'function' && isFinite(current) && current !== 0) {
+                        battler[method](-current);
+                    }
+                });
+            }
+            function CheckEncounterState() {
+                if (!opener.$gameSystem || !opener.$gamePlayer || !opener.$gameMap) return;
+                var enabled = opener.$gameSystem.isEncounterEnabled();
+                $('.BattleManager[data-type=ToggleRandomEncounters]').text(enabled ? 'Disable' : 'Enable');
+                $('#randomEncounterStatus').text(enabled ? 'Enabled' : 'Disabled');
+                var steps = Number(opener.$gamePlayer._encounterCount);
+                $('#randomEncounterSteps').text(isFinite(steps) ? Math.max(0, Math.ceil(steps)) : 'N/A');
+            }
+            setInterval(CheckEncounterState, 500);
             function CheckAutoWin() {
                 if (opener.$gameParty.isAutoWinBattle()) {
                     $('.BattleManager[data-type=AutoWin]').html("Disable");
@@ -3304,6 +3351,11 @@ function populateItems(file, target, isSwitch) {
                 <span class="itemName">Game speed<b style="float:right;" id="gameSpeedModifierText">1</b></i></span>
                 <input type="range" id="gameSpeedModifier" value="1" min="1" max="10" step="0.25" oninput="document.getElementById('gameSpeedModifierText').innerText = this.value" />
 
+            </div>
+            <div class="experimentItem">
+                <span class="itemName">Random encounters: <b id="randomEncounterStatus">Enabled</b></span>
+                <a href="javascript:void(0);" draggable="false" class="BattleManager" data-type="ToggleRandomEncounters">Disable</a>
+                <span class="itemName">Steps until next encounter: <b id="randomEncounterSteps">N/A</b></span>
             </div>
             <div class="experimentItem">
                 <span class="itemName">Hide/Show text window</span>
