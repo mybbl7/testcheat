@@ -1600,6 +1600,19 @@ function populateItems(file, target, isSwitch) {
                         return;
                     }
                     $('<p></p>').text('Apply the same HP target to every member of this team:').appendTo(team);
+                    var presets = $('<div class="hpPresets"></div>').appendTo(team);
+                    $('<button type="button" class="hpPreset"></button>')
+                        .attr('data-mode', 'value')
+                        .attr('data-value', '1')
+                        .text('1 HP')
+                        .appendTo(presets);
+                    $.each([10, 25, 50, 75, 100], function (presetIndex, percent) {
+                        $('<button type="button" class="hpPreset"></button>')
+                            .attr('data-mode', 'percent')
+                            .attr('data-value', percent)
+                            .text(percent + '% HP')
+                            .appendTo(presets);
+                    });
                     var resourceActions = $('<div class="hpPresets"></div>').appendTo(team);
                     $.each(['mp', 'tp'], function (resourceIndex, resource) {
                         var gainMethod = resource === 'mp' ? 'gainMp' : 'gainTp';
@@ -1614,19 +1627,6 @@ function populateItems(file, target, isSwitch) {
                             .appendTo(resourceActions);
                     });
                     if (!resourceActions.children().length) resourceActions.remove();
-                    var presets = $('<div class="hpPresets"></div>').appendTo(team);
-                    $('<button type="button" class="hpPreset"></button>')
-                        .attr('data-mode', 'value')
-                        .attr('data-value', '1')
-                        .text('1 HP')
-                        .appendTo(presets);
-                    $.each([10, 25, 50, 75, 100], function (presetIndex, percent) {
-                        $('<button type="button" class="hpPreset"></button>')
-                            .attr('data-mode', 'percent')
-                            .attr('data-value', percent)
-                            .text(percent + '% HP')
-                            .appendTo(presets);
-                    });
                     var custom = $('<div class="hpCustom"></div>').appendTo(team);
                     $('<input type="number" min="0" step="1" class="hpValueInput" placeholder="HP value">').appendTo(custom);
                     $('<button type="button" class="hpSetValue">Set HP for team</button>').appendTo(custom);
