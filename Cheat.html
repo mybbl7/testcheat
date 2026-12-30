@@ -260,40 +260,67 @@
                 }
                 return false;
             }
-            function findNearbyEventTile(mapData, eventData) {
-                var tileset = opener.$dataTilesets && opener.$dataTilesets[mapData.tilesetId];
-                if (!tileset || !tileset.flags || !mapData.data) return null;
-
+            function hasWalkableExit(mapData, flags, x, y) {
                 var steps = [
                     { x: 0, y: -1, direction: 8, reverse: 2 },
                     { x: -1, y: 0, direction: 4, reverse: 6 },
                     { x: 1, y: 0, direction: 6, reverse: 4 },
                     { x: 0, y: 1, direction: 2, reverse: 8 }
                 ];
+                for (var i = 0; i < steps.length; i++) {
+                    var step = steps[i];
+                    var nextX = x + step.x;
+                    var nextY = y + step.y;
+                    if (nextX < 0 || nextY < 0 || nextX >= mapData.width || nextY >= mapData.height) continue;
+                    var occupied = (mapData.events || []).some(function (eventData) {
+                        return eventData && eventData.id && eventData.x === nextX && eventData.y === nextY;
+                    });
+                    if (occupied) continue;
+                    if (mapTilePasses(mapData, flags, x, y, step.direction) &&
+                        mapTilePasses(mapData, flags, nextX, nextY, step.reverse)) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            function findNearbyEventTile(mapData, eventData) {
+                var tileset = opener.$dataTilesets && opener.$dataTilesets[mapData.tilesetId];
+                if (!tileset || !tileset.flags || !mapData.data) return null;
+
+                var nearbyRadius = 5;
                 var playerMapId = opener.$gameMap._mapId;
                 var playerX = opener.$gamePlayer.x;
                 var playerY = opener.$gamePlayer.y;
-                steps.sort(function (a, b) {
-                    var distanceA = Math.abs(eventData.x + a.x - playerX) + Math.abs(eventData.y + a.y - playerY);
-                    var distanceB = Math.abs(eventData.x + b.x - playerX) + Math.abs(eventData.y + b.y - playerY);
-                    return playerMapId === mapData.mapId ? distanceA - distanceB : 0;
-                });
+                var candidates = [];
+                for (var y = Math.max(0, eventData.y - nearbyRadius); y <= Math.min(mapData.height - 1, eventData.y + nearbyRadius); y++) {
+                    for (var x = Math.max(0, eventData.x - nearbyRadius); x <= Math.min(mapData.width - 1, eventData.x + nearbyRadius); x++) {
+                        var distanceFromEvent = Math.abs(x - eventData.x) + Math.abs(y - eventData.y);
+                        if (distanceFromEvent === 0 || distanceFromEvent > nearbyRadius) continue;
+                        var occupied = (mapData.events || []).some(function (otherEvent) {
+                            return otherEvent && otherEvent.id && otherEvent.x === x && otherEvent.y === y;
+                        });
+                        if (occupied || !hasWalkableExit(mapData, tileset.flags, x, y)) continue;
 
-                for (var i = 0; i < steps.length; i++) {
-                    var step = steps[i];
-                    var x = eventData.x + step.x;
-                    var y = eventData.y + step.y;
-                    if (x < 0 || y < 0 || x >= mapData.width || y >= mapData.height) continue;
-                    var occupied = (mapData.events || []).some(function (otherEvent) {
-                        return otherEvent && otherEvent.id && otherEvent.id !== eventData.id && otherEvent.x === x && otherEvent.y === y;
-                    });
-                    if (occupied) continue;
-                    if (mapTilePasses(mapData, tileset.flags, eventData.x, eventData.y, step.direction) &&
-                        mapTilePasses(mapData, tileset.flags, x, y, step.reverse)) {
-                        return { x: x, y: y, direction: step.reverse };
+                        var deltaX = x - eventData.x;
+                        var deltaY = y - eventData.y;
+                        var direction = Math.abs(deltaX) > Math.abs(deltaY) ?
+                            (deltaX > 0 ? 4 : 6) : (deltaY > 0 ? 8 : 2);
+                        candidates.push({
+                            x: x,
+                            y: y,
+                            direction: direction,
+                            distanceFromEvent: distanceFromEvent,
+                            distanceFromPlayer: Math.abs(x - playerX) + Math.abs(y - playerY)
+                        });
                     }
                 }
-                return null;
+                candidates.sort(function (a, b) {
+                    return a.distanceFromEvent - b.distanceFromEvent ||
+                        (playerMapId === mapData.mapId ? a.distanceFromPlayer - b.distanceFromPlayer : 0) ||
+                        a.y - b.y || a.x - b.x;
+                });
+                if (!candidates.length) return null;
+                return { x: candidates[0].x, y: candidates[0].y, direction: candidates[0].direction };
             }
             function searchLogTargetInEvents(targetType, targetId, targetName) {
                 var mapInfos = opener.$dataMapInfos || [];
@@ -358,7 +385,7 @@
                             .appendTo(result);
                     } else {
                         $('<span class="eventSearchNoTeleport"></span>')
-                            .text('No walkable adjacent tile')
+                            .text('No nearby walkable area')
                             .appendTo(result);
                     }
                     results.append(result);
