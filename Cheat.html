@@ -417,15 +417,10 @@
                 });
                 return available[0];
             }
-            $(document).on('click', '.eventSearchTeleport', function () {
-                var mapId = Number($(this).attr('data-map-id'));
-                var eventId = Number($(this).attr('data-event-id'));
-                var eventX = Number($(this).attr('data-event-x'));
-                var eventY = Number($(this).attr('data-event-y'));
-                if (!opener.$dataMapInfos || !opener.$dataMapInfos[mapId] || !Number.isFinite(eventId) ||
-                    !Number.isFinite(eventX) || !Number.isFinite(eventY)) {
-                    console.error('Cannot teleport: invalid map, event ID, or event coordinates.', mapId, eventId, eventX, eventY);
-                    return;
+            function teleportToEnclosedRoom(mapId) {
+                if (!opener.$dataMapInfos || !opener.$dataMapInfos[mapId]) {
+                    console.error('Cannot teleport: map not found.', mapId);
+                    return false;
                 }
                 function movePlayerToPassableLocation() {
                     var location = findEnclosedRoomLocation(opener.$gameMap);
@@ -447,18 +442,16 @@
 
                 if (opener.__cheatEventTeleportPending) {
                     console.warn('A teleport request is already pending.');
-                    return;
+                    return false;
                 }
                 if (opener.$gameMap.mapId() === mapId) {
-                    movePlayerToPassableLocation();
-                    $('#eventSearch').hide();
-                    return;
+                    return movePlayerToPassableLocation();
                 }
 
                 var sceneMapPrototype = opener.Scene_Map && opener.Scene_Map.prototype;
                 if (!sceneMapPrototype || typeof sceneMapPrototype.onMapLoaded !== 'function') {
                     console.error('Cannot teleport: map loading hook is unavailable.');
-                    return;
+                    return false;
                 }
                 var originalOnMapLoaded = sceneMapPrototype.onMapLoaded;
                 var completed = false;
@@ -488,12 +481,24 @@
                 sceneMapPrototype.onMapLoaded = onMapLoaded;
                 timeoutId = opener.setTimeout(restoreHook, 15000);
                 try {
-                    opener.$gamePlayer.reserveTransfer(mapId, eventX, eventY, 2, 0);
+                    opener.$gamePlayer.reserveTransfer(mapId, 0, 0, 2, 0);
                 } catch (error) {
                     restoreHook();
                     console.error('Teleport request failed:', error);
+                    return false;
+                }
+                return true;
+            }
+            $(document).on('click', '.eventSearchTeleport', function () {
+                var mapId = Number($(this).attr('data-map-id'));
+                var eventId = Number($(this).attr('data-event-id'));
+                var eventX = Number($(this).attr('data-event-x'));
+                var eventY = Number($(this).attr('data-event-y'));
+                if (!Number.isFinite(eventId) || !Number.isFinite(eventX) || !Number.isFinite(eventY)) {
+                    console.error('Cannot teleport: invalid event ID or event coordinates.', eventId, eventX, eventY);
                     return;
                 }
+                if (!teleportToEnclosedRoom(mapId)) return;
                 $('#eventSearch').hide();
             });
             $(document).on('click', '#eventSearch', function (event) {
@@ -826,7 +831,7 @@
                 } catch (err) { }
             }
             $(document).on('change', '.selMap', function () {
-                opener.$gamePlayer.reserveTransfer($(this).val(), opener.$gamePlayer.x, opener.$gamePlayer.y, opener.$gamePlayer._direction, 0);
+                teleportToEnclosedRoom(Number($(this).val()));
             });
             function getPosition() {
                 if ($('.locX').val() == "") {
