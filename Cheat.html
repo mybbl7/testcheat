@@ -325,7 +325,7 @@
             $(document).on('click', '#closeEventSearch', function () {
                 $('#eventSearch').hide();
             });
-            function findRuntimePassableLocation(gameMap, centerX, centerY, preferredDirection) {
+            function findRuntimePassableLocation(gameMap, centerX, centerY, preferredDirection, exactLocation) {
                 var width = gameMap.width();
                 var height = gameMap.height();
                 var directions = [
@@ -363,6 +363,10 @@
                         hasWalkableExit(x, y);
                 }
 
+                if (exactLocation) {
+                    return canStandAt(centerX, centerY) ? { x: centerX, y: centerY } : null;
+                }
+
                 for (var i = 0; i < orderedDirections.length; i++) {
                     var side = orderedDirections[i];
                     var x = centerX + side.dx;
@@ -392,12 +396,19 @@
                 }
                 function movePlayerToPassableLocation() {
                     var targetEvent = opener.$gameMap.event(eventId);
-                    var targetX = targetEvent ? targetEvent.x : eventX;
-                    var targetY = targetEvent ? targetEvent.y : eventY;
+                    var exactRoomLocation = mapId === 6;
+                    var targetX = exactRoomLocation ? 8 : (targetEvent ? targetEvent.x : eventX);
+                    var targetY = exactRoomLocation ? 9 : (targetEvent ? targetEvent.y : eventY);
                     var targetDirection = targetEvent && targetEvent.direction ? targetEvent.direction() : 0;
-                    var location = findRuntimePassableLocation(opener.$gameMap, targetX, targetY, targetDirection);
+                    var location = findRuntimePassableLocation(
+                        opener.$gameMap,
+                        targetX,
+                        targetY,
+                        targetDirection,
+                        exactRoomLocation
+                    );
                     if (!location) {
-                        console.error('No passable location found near event.', mapId, eventId, targetX, targetY);
+                        console.error('No passable location found at the requested destination.', mapId, eventId, targetX, targetY);
                         return false;
                     }
                     opener.$gamePlayer.locate(location.x, location.y);
