@@ -292,26 +292,57 @@
                 var playerX = opener.$gamePlayer.x;
                 var playerY = opener.$gamePlayer.y;
                 var candidates = [];
-                for (var y = Math.max(0, eventData.y - nearbyRadius); y <= Math.min(mapData.height - 1, eventData.y + nearbyRadius); y++) {
-                    for (var x = Math.max(0, eventData.x - nearbyRadius); x <= Math.min(mapData.width - 1, eventData.x + nearbyRadius); x++) {
-                        var distanceFromEvent = Math.abs(x - eventData.x) + Math.abs(y - eventData.y);
-                        if (distanceFromEvent === 0 || distanceFromEvent > nearbyRadius) continue;
-                        var occupied = (mapData.events || []).some(function (otherEvent) {
-                            return otherEvent && otherEvent.id && otherEvent.x === x && otherEvent.y === y;
-                        });
-                        if (occupied || !hasWalkableExit(mapData, tileset.flags, x, y)) continue;
-
-                        var deltaX = x - eventData.x;
-                        var deltaY = y - eventData.y;
-                        var direction = Math.abs(deltaX) > Math.abs(deltaY) ?
-                            (deltaX > 0 ? 4 : 6) : (deltaY > 0 ? 8 : 2);
-                        candidates.push({
-                            x: x,
-                            y: y,
-                            direction: direction,
-                            distanceFromEvent: distanceFromEvent,
-                            distanceFromPlayer: Math.abs(x - playerX) + Math.abs(y - playerY)
-                        });
+                var steps = [
+                    { x: 0, y: -1, direction: 8, reverse: 2 },
+                    { x: -1, y: 0, direction: 4, reverse: 6 },
+                    { x: 1, y: 0, direction: 6, reverse: 4 },
+                    { x: 0, y: 1, direction: 2, reverse: 8 }
+                ];
+                var visited = {};
+                var queue = [];
+                function isOccupied(x, y) {
+                    return (mapData.events || []).some(function (otherEvent) {
+                        return otherEvent && otherEvent.id && otherEvent.x === x && otherEvent.y === y;
+                    });
+                }
+                function addCandidate(x, y, distanceFromEvent) {
+                    var deltaX = x - eventData.x;
+                    var deltaY = y - eventData.y;
+                    var direction = Math.abs(deltaX) > Math.abs(deltaY) ?
+                        (deltaX > 0 ? 4 : 6) : (deltaY > 0 ? 8 : 2);
+                    candidates.push({
+                        x: x,
+                        y: y,
+                        direction: direction,
+                        distanceFromEvent: distanceFromEvent,
+                        distanceFromPlayer: Math.abs(x - playerX) + Math.abs(y - playerY)
+                    });
+                }
+                for (var i = 0; i < steps.length; i++) {
+                    var start = { x: eventData.x + steps[i].x, y: eventData.y + steps[i].y };
+                    var startKey = start.x + ',' + start.y;
+                    if (start.x < 0 || start.y < 0 || start.x >= mapData.width || start.y >= mapData.height ||
+                        isOccupied(start.x, start.y) || !hasWalkableExit(mapData, tileset.flags, start.x, start.y) ||
+                        visited[startKey]) continue;
+                    visited[startKey] = true;
+                    queue.push({ x: start.x, y: start.y, distance: 1 });
+                }
+                for (var queueIndex = 0; queueIndex < queue.length; queueIndex++) {
+                    var current = queue[queueIndex];
+                    addCandidate(current.x, current.y, current.distance);
+                    if (current.distance >= nearbyRadius) continue;
+                    for (var stepIndex = 0; stepIndex < steps.length; stepIndex++) {
+                        var step = steps[stepIndex];
+                        var nextX = current.x + step.x;
+                        var nextY = current.y + step.y;
+                        var nextKey = nextX + ',' + nextY;
+                        if (nextX < 0 || nextY < 0 || nextX >= mapData.width || nextY >= mapData.height ||
+                            visited[nextKey] || isOccupied(nextX, nextY) ||
+                            !hasWalkableExit(mapData, tileset.flags, nextX, nextY) ||
+                            !mapTilePasses(mapData, tileset.flags, current.x, current.y, step.direction) ||
+                            !mapTilePasses(mapData, tileset.flags, nextX, nextY, step.reverse)) continue;
+                        visited[nextKey] = true;
+                        queue.push({ x: nextX, y: nextY, distance: current.distance + 1 });
                     }
                 }
                 candidates.sort(function (a, b) {
