@@ -325,7 +325,7 @@
             $(document).on('click', '#closeEventSearch', function () {
                 $('#eventSearch').hide();
             });
-            function findRuntimePassableLocation(gameMap, centerX, centerY, preferredDirection, exactLocation) {
+            function findRuntimePassableLocation(gameMap, centerX, centerY) {
                 var width = gameMap.width();
                 var height = gameMap.height();
                 var directions = [
@@ -334,46 +334,70 @@
                     { direction: 6, dx: 1, dy: 0, reverse: 4 },
                     { direction: 8, dx: 0, dy: -1, reverse: 2 }
                 ];
-                var sideByDirection = {
-                    2: { x: 0, y: 1 },
-                    4: { x: -1, y: 0 },
-                    6: { x: 1, y: 0 },
-                    8: { x: 0, y: -1 }
-                };
-                var preferredSide = sideByDirection[preferredDirection];
-                var orderedDirections = preferredSide ?
-                    directions.filter(function (step) {
-                        return step.dx === preferredSide.x && step.dy === preferredSide.y;
-                    }).concat(directions.filter(function (step) {
-                        return step.dx !== preferredSide.x || step.dy !== preferredSide.y;
-                    })) : directions;
+                var queue = [];
+                var visited = {};
+                var bestLocation = null;
 
-                function hasWalkableExit(x, y) {
-                    return directions.some(function (step) {
-                        var nextX = x + step.dx;
-                        var nextY = y + step.dy;
-                        if (!gameMap.isValid(nextX, nextY) || gameMap.eventsXy(nextX, nextY).length > 0) return false;
-                        return gameMap.isPassable(x, y, step.direction) &&
-                            gameMap.isPassable(nextX, nextY, step.reverse);
+                function isOccupied(x, y) {
+                    return gameMap.eventsXy(x, y).length > 0;
+                }
+                function tilePassesBetween(x, y, step) {
+                    var nextX = x + step.dx;
+                    var nextY = y + step.dy;
+                    return gameMap.isValid(nextX, nextY) &&
+                        !isOccupied(nextX, nextY) &&
+                        gameMap.isPassable(x, y, step.direction) &&
+                        gameMap.isPassable(nextX, nextY, step.reverse);
+                }
+                function getOpenExitCount(x, y) {
+                    return directions.filter(function (step) {
+                        return tilePassesBetween(x, y, step);
+                    }).length;
+                }
+                function addReachableTile(x, y, distance) {
+                    var openExits = getOpenExitCount(x, y);
+                    if (openExits === 0) return;
+
+                    var candidate = {
+                        x: x,
+                        y: y,
+                        distance: distance,
+                        blockedSides: directions.length - openExits,
+                        distanceFromPlayer: Math.abs(x - opener.$gamePlayer.x) + Math.abs(y - opener.$gamePlayer.y)
+                    };
+                    if (!bestLocation ||
+                        candidate.blockedSides > bestLocation.blockedSides ||
+                        (candidate.blockedSides === bestLocation.blockedSides && candidate.distance < bestLocation.distance) ||
+                        (candidate.blockedSides === bestLocation.blockedSides && candidate.distance === bestLocation.distance &&
+                            candidate.distanceFromPlayer < bestLocation.distanceFromPlayer)) {
+                        bestLocation = candidate;
+                    }
+                }
+                function enqueue(x, y, distance) {
+                    var key = x + ',' + y;
+                    if (!gameMap.isValid(x, y) || isOccupied(x, y) || visited[key]) return;
+                    visited[key] = true;
+                    queue.push({ x: x, y: y, distance: distance });
+                }
+
+                directions.forEach(function (step) {
+                    var x = centerX + step.dx;
+                    var y = centerY + step.dy;
+                    if (tilePassesBetween(centerX, centerY, step)) enqueue(x, y, 1);
+                });
+
+                for (var queueIndex = 0; queueIndex < queue.length; queueIndex++) {
+                    var current = queue[queueIndex];
+                    addReachableTile(current.x, current.y, current.distance);
+                    directions.forEach(function (step) {
+                        var nextX = current.x + step.dx;
+                        var nextY = current.y + step.dy;
+                        if (tilePassesBetween(current.x, current.y, step)) {
+                            enqueue(nextX, nextY, current.distance + 1);
+                        }
                     });
                 }
-                function canStandAt(x, y) {
-                    return gameMap.isValid(x, y) &&
-                        gameMap.eventsXy(x, y).length === 0 &&
-                        hasWalkableExit(x, y);
-                }
-
-                if (exactLocation) {
-                    return canStandAt(centerX, centerY) ? { x: centerX, y: centerY } : null;
-                }
-
-                for (var i = 0; i < orderedDirections.length; i++) {
-                    var side = orderedDirections[i];
-                    var x = centerX + side.dx;
-                    var y = centerY + side.dy;
-                    if (canStandAt(x, y)) return { x: x, y: y };
-                }
-                return null;
+                return bestLocation ? { x: bestLocation.x, y: bestLocation.y } : null;
             }
             function faceEventFromLocation(player, x, y, eventX, eventY) {
                 var deltaX = eventX - x;
@@ -396,17 +420,9 @@
                 }
                 function movePlayerToPassableLocation() {
                     var targetEvent = opener.$gameMap.event(eventId);
-                    var exactRoomLocation = mapId === 6;
-                    var targetX = exactRoomLocation ? 8 : (targetEvent ? targetEvent.x : eventX);
-                    var targetY = exactRoomLocation ? 9 : (targetEvent ? targetEvent.y : eventY);
-                    var targetDirection = targetEvent && targetEvent.direction ? targetEvent.direction() : 0;
-                    var location = findRuntimePassableLocation(
-                        opener.$gameMap,
-                        targetX,
-                        targetY,
-                        targetDirection,
-                        exactRoomLocation
-                    );
+                    var targetX = targetEvent ? targetEvent.x : eventX;
+                    var targetY = targetEvent ? targetEvent.y : eventY;
+                    var location = findRuntimePassableLocation(opener.$gameMap, targetX, targetY);
                     if (!location) {
                         console.error('No passable location found at the requested destination.', mapId, eventId, targetX, targetY);
                         return false;
