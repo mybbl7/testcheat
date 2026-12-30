@@ -1976,7 +1976,7 @@ function populateItems(file, target, isSwitch) {
             if (!freezeTarget.length || (fileType !== 'system.json' && fileType !== 'items.json' && fileType !== 'weapons.json')) return;
             row.addClass('lockableItem');
             if (!row.children('.itemLockButton').length) {
-                $('<button type="button" class="itemLockButton" aria-pressed="false">Lock</button>').appendTo(row);
+                $('<button type="button" class="itemLockButton" aria-pressed="false">Lock</button>').insertBefore(freezeTarget);
             }
             syncItemLockButton(row);
         }
