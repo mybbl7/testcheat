@@ -325,88 +325,97 @@
             $(document).on('click', '#closeEventSearch', function () {
                 $('#eventSearch').hide();
             });
-            function findRuntimePassableLocation(gameMap, centerX, centerY) {
+            function findEnclosedRoomLocation(gameMap) {
                 var width = gameMap.width();
                 var height = gameMap.height();
                 var directions = [
-                    { direction: 2, dx: 0, dy: 1, reverse: 8 },
-                    { direction: 4, dx: -1, dy: 0, reverse: 6 },
-                    { direction: 6, dx: 1, dy: 0, reverse: 4 },
-                    { direction: 8, dx: 0, dy: -1, reverse: 2 }
+                    { dx: 0, dy: 1, direction: 2, reverse: 8 },
+                    { dx: -1, dy: 0, direction: 4, reverse: 6 },
+                    { dx: 1, dy: 0, direction: 6, reverse: 4 },
+                    { dx: 0, dy: -1, direction: 8, reverse: 2 }
                 ];
-                var queue = [];
-                var visited = {};
-                var bestLocation = null;
-
-                function isOccupied(x, y) {
-                    return gameMap.eventsXy(x, y).length > 0;
+                var visited = new Set();
+                var areas = [];
+                function key(x, y) {
+                    return y * width + x;
                 }
-                function tilePassesBetween(x, y, step) {
-                    var nextX = x + step.dx;
-                    var nextY = y + step.dy;
-                    return gameMap.isValid(nextX, nextY) &&
-                        !isOccupied(nextX, nextY) &&
-                        gameMap.isPassable(x, y, step.direction) &&
-                        gameMap.isPassable(nextX, nextY, step.reverse);
-                }
-                function getOpenExitCount(x, y) {
-                    return directions.filter(function (step) {
-                        return tilePassesBetween(x, y, step);
-                    }).length;
-                }
-                function addReachableTile(x, y, distance) {
-                    var openExits = getOpenExitCount(x, y);
-                    if (openExits === 0) return;
-
-                    var candidate = {
-                        x: x,
-                        y: y,
-                        distance: distance,
-                        blockedSides: directions.length - openExits,
-                        distanceFromPlayer: Math.abs(x - opener.$gamePlayer.x) + Math.abs(y - opener.$gamePlayer.y)
-                    };
-                    if (!bestLocation ||
-                        candidate.blockedSides > bestLocation.blockedSides ||
-                        (candidate.blockedSides === bestLocation.blockedSides && candidate.distance < bestLocation.distance) ||
-                        (candidate.blockedSides === bestLocation.blockedSides && candidate.distance === bestLocation.distance &&
-                            candidate.distanceFromPlayer < bestLocation.distanceFromPlayer)) {
-                        bestLocation = candidate;
-                    }
-                }
-                function enqueue(x, y, distance) {
-                    var key = x + ',' + y;
-                    if (!gameMap.isValid(x, y) || isOccupied(x, y) || visited[key]) return;
-                    visited[key] = true;
-                    queue.push({ x: x, y: y, distance: distance });
-                }
-
-                directions.forEach(function (step) {
-                    var x = centerX + step.dx;
-                    var y = centerY + step.dy;
-                    if (tilePassesBetween(centerX, centerY, step)) enqueue(x, y, 1);
-                });
-
-                for (var queueIndex = 0; queueIndex < queue.length; queueIndex++) {
-                    var current = queue[queueIndex];
-                    addReachableTile(current.x, current.y, current.distance);
-                    directions.forEach(function (step) {
-                        var nextX = current.x + step.dx;
-                        var nextY = current.y + step.dy;
-                        if (tilePassesBetween(current.x, current.y, step)) {
-                            enqueue(nextX, nextY, current.distance + 1);
-                        }
+                function walkable(x, y) {
+                    if (!gameMap.isValid(x, y)) return false;
+                    return directions.some(function (step) {
+                        var nextX = x + step.dx;
+                        var nextY = y + step.dy;
+                        return gameMap.isValid(nextX, nextY) &&
+                            gameMap.isPassable(x, y, step.direction) &&
+                            gameMap.isPassable(nextX, nextY, step.reverse);
                     });
                 }
-                return bestLocation ? { x: bestLocation.x, y: bestLocation.y } : null;
-            }
-            function faceEventFromLocation(player, x, y, eventX, eventY) {
-                var deltaX = eventX - x;
-                var deltaY = eventY - y;
-                if (Math.abs(deltaX) > Math.abs(deltaY)) {
-                    player.setDirection(deltaX > 0 ? 6 : 4);
-                } else {
-                    player.setDirection(deltaY > 0 ? 2 : 8);
+                for (var y = 0; y < height; y++) {
+                    for (var x = 0; x < width; x++) {
+                        var tileKey = key(x, y);
+                        if (visited.has(tileKey) || !walkable(x, y)) continue;
+
+                        var queue = [{ x: x, y: y }];
+                        var area = [];
+                        visited.add(tileKey);
+                        for (var queueIndex = 0; queueIndex < queue.length; queueIndex++) {
+                            var current = queue[queueIndex];
+                            area.push(current);
+                            directions.forEach(function (step) {
+                                var nextX = current.x + step.dx;
+                                var nextY = current.y + step.dy;
+                                var nextKey = key(nextX, nextY);
+                                if (!gameMap.isValid(nextX, nextY) || visited.has(nextKey) ||
+                                    !gameMap.isPassable(current.x, current.y, step.direction) ||
+                                    !gameMap.isPassable(nextX, nextY, step.reverse)) return;
+                                visited.add(nextKey);
+                                queue.push({ x: nextX, y: nextY });
+                            });
+                        }
+
+                        var touchesMapEdge = area.some(function (point) {
+                            return point.x === 0 || point.y === 0 || point.x === width - 1 || point.y === height - 1;
+                        });
+                        if (!touchesMapEdge && area.length >= 2) areas.push(area);
+                    }
                 }
+                if (!areas.length) return null;
+
+                function bounds(area) {
+                    return area.reduce(function (result, point) {
+                        result.minX = Math.min(result.minX, point.x);
+                        result.maxX = Math.max(result.maxX, point.x);
+                        result.minY = Math.min(result.minY, point.y);
+                        result.maxY = Math.max(result.maxY, point.y);
+                        return result;
+                    }, { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity });
+                }
+                var areaBounds = areas.map(bounds);
+                var candidates = areas.filter(function (area, index) {
+                    var inner = areaBounds[index];
+                    return areas.some(function (outer, outerIndex) {
+                        if (index === outerIndex || outer.length <= area.length) return false;
+                        var outerBounds = areaBounds[outerIndex];
+                        return outerBounds.minX <= inner.minX && outerBounds.maxX >= inner.maxX &&
+                            outerBounds.minY <= inner.minY && outerBounds.maxY >= inner.maxY;
+                    });
+                });
+                var pool = candidates.length ? candidates : areas;
+                pool.sort(function (a, b) {
+                    return candidates.length ? a.length - b.length : b.length - a.length;
+                });
+                var selected = pool[0];
+                var available = selected.filter(function (point) {
+                    return gameMap.eventsXy(point.x, point.y).length === 0;
+                });
+                if (!available.length) return null;
+
+                var centerX = selected.reduce(function (sum, point) { return sum + point.x; }, 0) / selected.length;
+                var centerY = selected.reduce(function (sum, point) { return sum + point.y; }, 0) / selected.length;
+                available.sort(function (a, b) {
+                    return Math.abs(a.x - centerX) + Math.abs(a.y - centerY) -
+                        (Math.abs(b.x - centerX) + Math.abs(b.y - centerY));
+                });
+                return available[0];
             }
             $(document).on('click', '.eventSearchTeleport', function () {
                 var mapId = Number($(this).attr('data-map-id'));
@@ -419,18 +428,15 @@
                     return;
                 }
                 function movePlayerToPassableLocation() {
-                    var targetEvent = opener.$gameMap.event(eventId);
-                    var targetX = targetEvent ? targetEvent.x : eventX;
-                    var targetY = targetEvent ? targetEvent.y : eventY;
-                    var location = findRuntimePassableLocation(opener.$gameMap, targetX, targetY);
+                    var location = findEnclosedRoomLocation(opener.$gameMap);
                     if (!location) {
-                        console.error('No passable location found at the requested destination.', mapId, eventId, targetX, targetY);
+                        console.error('No enclosed room found on map.', mapId);
                         return false;
                     }
                     opener.$gamePlayer.locate(location.x, location.y);
-                    faceEventFromLocation(opener.$gamePlayer, location.x, location.y, targetX, targetY);
+                    opener.$gamePlayer.setDirection(2);
                     opener.$gamePlayer.refresh();
-                    console.log('Teleported near event:', {
+                    console.log('Teleported inside enclosed room:', {
                         mapId: mapId,
                         mapName: opener.$dataMapInfos[mapId].name,
                         x: location.x,
