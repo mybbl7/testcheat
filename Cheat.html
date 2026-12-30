@@ -304,6 +304,7 @@
                         .appendTo(result);
                     $('<button type="button" class="eventSearchTeleport">Teleport nearby</button>')
                         .attr('data-map-id', match.mapId)
+                        .attr('data-event-id', match.eventId)
                         .attr('data-event-x', match.x)
                         .attr('data-event-y', match.y)
                         .appendTo(result);
@@ -324,7 +325,7 @@
             $(document).on('click', '#closeEventSearch', function () {
                 $('#eventSearch').hide();
             });
-            function findRuntimePassableLocation(gameMap, centerX, centerY) {
+            function findRuntimePassableLocation(gameMap, centerX, centerY, preferredDirection) {
                 var width = gameMap.width();
                 var height = gameMap.height();
                 var directions = [
@@ -333,23 +334,40 @@
                     { direction: 6, dx: 1, dy: 0, reverse: 4 },
                     { direction: 8, dx: 0, dy: -1, reverse: 2 }
                 ];
+                var sideByDirection = {
+                    2: { x: 0, y: 1 },
+                    4: { x: -1, y: 0 },
+                    6: { x: 1, y: 0 },
+                    8: { x: 0, y: -1 }
+                };
+                var preferredSide = sideByDirection[preferredDirection];
+                var orderedDirections = preferredSide ?
+                    directions.filter(function (step) {
+                        return step.dx === preferredSide.x && step.dy === preferredSide.y;
+                    }).concat(directions.filter(function (step) {
+                        return step.dx !== preferredSide.x || step.dy !== preferredSide.y;
+                    })) : directions;
 
-                for (var distance = 1; distance < width + height; distance++) {
-                    for (var y = 0; y < height; y++) {
-                        for (var x = 0; x < width; x++) {
-                            if (Math.abs(x - centerX) + Math.abs(y - centerY) !== distance) continue;
-                            if (gameMap.eventsXy(x, y).length > 0) continue;
+                function hasWalkableExit(x, y) {
+                    return directions.some(function (step) {
+                        var nextX = x + step.dx;
+                        var nextY = y + step.dy;
+                        if (!gameMap.isValid(nextX, nextY) || gameMap.eventsXy(nextX, nextY).length > 0) return false;
+                        return gameMap.isPassable(x, y, step.direction) &&
+                            gameMap.isPassable(nextX, nextY, step.reverse);
+                    });
+                }
+                function canStandAt(x, y) {
+                    return gameMap.isValid(x, y) &&
+                        gameMap.eventsXy(x, y).length === 0 &&
+                        hasWalkableExit(x, y);
+                }
 
-                            var hasExit = directions.some(function (step) {
-                                var nextX = x + step.dx;
-                                var nextY = y + step.dy;
-                                if (!gameMap.isValid(nextX, nextY) || gameMap.eventsXy(nextX, nextY).length > 0) return false;
-                                return gameMap.isPassable(x, y, step.direction) &&
-                                    gameMap.isPassable(nextX, nextY, step.reverse);
-                            });
-                            if (hasExit) return { x: x, y: y };
-                        }
-                    }
+                for (var i = 0; i < orderedDirections.length; i++) {
+                    var side = orderedDirections[i];
+                    var x = centerX + side.dx;
+                    var y = centerY + side.dy;
+                    if (canStandAt(x, y)) return { x: x, y: y };
                 }
                 return null;
             }
@@ -364,20 +382,26 @@
             }
             $(document).on('click', '.eventSearchTeleport', function () {
                 var mapId = Number($(this).attr('data-map-id'));
+                var eventId = Number($(this).attr('data-event-id'));
                 var eventX = Number($(this).attr('data-event-x'));
                 var eventY = Number($(this).attr('data-event-y'));
-                if (!opener.$dataMapInfos || !opener.$dataMapInfos[mapId] || !Number.isFinite(eventX) || !Number.isFinite(eventY)) {
-                    console.error('Cannot teleport: invalid map or event coordinates.', mapId, eventX, eventY);
+                if (!opener.$dataMapInfos || !opener.$dataMapInfos[mapId] || !Number.isFinite(eventId) ||
+                    !Number.isFinite(eventX) || !Number.isFinite(eventY)) {
+                    console.error('Cannot teleport: invalid map, event ID, or event coordinates.', mapId, eventId, eventX, eventY);
                     return;
                 }
                 function movePlayerToPassableLocation() {
-                    var location = findRuntimePassableLocation(opener.$gameMap, eventX, eventY);
+                    var targetEvent = opener.$gameMap.event(eventId);
+                    var targetX = targetEvent ? targetEvent.x : eventX;
+                    var targetY = targetEvent ? targetEvent.y : eventY;
+                    var targetDirection = targetEvent && targetEvent.direction ? targetEvent.direction() : 0;
+                    var location = findRuntimePassableLocation(opener.$gameMap, targetX, targetY, targetDirection);
                     if (!location) {
-                        console.error('No passable location found near event.', mapId, eventX, eventY);
+                        console.error('No passable location found near event.', mapId, eventId, targetX, targetY);
                         return false;
                     }
                     opener.$gamePlayer.locate(location.x, location.y);
-                    faceEventFromLocation(opener.$gamePlayer, location.x, location.y, eventX, eventY);
+                    faceEventFromLocation(opener.$gamePlayer, location.x, location.y, targetX, targetY);
                     opener.$gamePlayer.refresh();
                     console.log('Teleported near event:', {
                         mapId: mapId,
