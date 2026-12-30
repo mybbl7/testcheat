@@ -2368,10 +2368,11 @@ function populateItems(file, target, isSwitch) {
         }
 
     .item a.addItem, .item a.addItemVariable, .item a.boolean {
+        box-sizing: border-box;
         float: right;
         width: calc(50% / 3 - 2px);
         height: 28px;
-        line-height: 30px;
+        line-height: 26px;
         border: 1px solid #236F98;
         background-color: #387EA3;
         color: #0A344A;
@@ -2819,6 +2820,7 @@ function populateItems(file, target, isSwitch) {
     }
 
     .itemLockButton {
+        box-sizing: border-box;
         position: absolute;
         right: calc(50% / 3);
         top: 0;
