@@ -167,15 +167,17 @@
                 filterLog($(this).attr('data-category'));
             });
             var itemSortOrder = {};
-            function sortItems(target, sortByAmount) {
+            function sortItems(target, sortOrder) {
                 var rows = $(target).children('.item').get();
                 rows.sort(function (a, b) {
-                    if (sortByAmount) {
+                    if (sortOrder !== 'default') {
                         var amountA = Number($(a).children('.itemName').children('.itemHas').attr('data-has'));
                         var amountB = Number($(b).children('.itemName').children('.itemHas').attr('data-has'));
                         if (!Number.isFinite(amountA)) amountA = 0;
                         if (!Number.isFinite(amountB)) amountB = 0;
-                        if (amountA !== amountB) return amountB - amountA;
+                        if (amountA !== amountB) {
+                            return sortOrder === 'amount-asc' ? amountA - amountB : amountB - amountA;
+                        }
                     }
                     return Number($(a).attr('data-id')) - Number($(b).attr('data-id'));
                 });
@@ -184,15 +186,23 @@
                 });
             }
             function applyItemSorts() {
-                $.each(itemSortOrder, function (target, sortByAmount) {
-                    sortItems(target, sortByAmount);
+                $.each(itemSortOrder, function (target, sortOrder) {
+                    sortItems(target, sortOrder);
                 });
             }
             $(document).on('click', '.itemSortButton', function () {
                 var target = $(this).attr('data-sort-target');
-                var sortByAmount = $(this).attr('data-sort-order') === 'amount';
-                itemSortOrder[target] = sortByAmount;
-                sortItems(target, sortByAmount);
+                var button = $(this).siblings('.itemSortButton[data-sort-order="amount"]');
+                var sortOrder;
+                if ($(this).attr('data-sort-order') === 'amount') {
+                    sortOrder = itemSortOrder[target] === 'amount-desc' ? 'amount-asc' : 'amount-desc';
+                    button.text(sortOrder === 'amount-desc' ? 'Biggest first' : 'Smallest first');
+                } else {
+                    sortOrder = 'default';
+                    button.text('Biggest first');
+                }
+                itemSortOrder[target] = sortOrder;
+                sortItems(target, sortOrder);
             });
             $(document).on('click', '.logEntryOpen', function () {
                 var tabByType = {
