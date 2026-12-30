@@ -55,6 +55,9 @@
                 $('.headerCol').removeClass('active');
                 ReloadItemData();
                 var toggleObject = $(this).attr('data-toggle');
+                if (toggleObject === 'experimentalLoader') {
+                    refreshBattlerHpControls();
+                }
                 if (toggleObject == 'actorLoader') {
                     //addActors();
                 }
@@ -103,6 +106,7 @@
                     getPosition();
                     updateMap();
                     loadLocations();
+                    restoreInstantKillSkill();
                     addActors();
                     RefreshMoveSpeed();
                     CheckNoclip();
@@ -115,15 +119,235 @@
 
                 }
             }, 500);
-            function log(Name, Type, PrevValue, NewValue) {
+            function log(Name, Type, PrevValue, NewValue, ID) {
                 var CT = new Date();
                 if (PrevValue != NewValue) {
-                    $('.logText').append('[ ' + Type + ' | ' + ('0' + CT.getHours()).slice(-2) + ":" + ('0' + CT.getMinutes()).slice(-2) + ":" + ('0' + CT.getSeconds()).slice(-2) + ' ]').append('\n');
-                    $('.logText').append(Name + ' : ( ' + PrevValue + ' ) -> ( ' + NewValue + ' )').append('\n\n');
+                    var entry = $('<div class="logEntry"></div>');
+                    var openButton = $('<button type="button" class="logEntryOpen"></button>')
+                        .attr('data-type', Type)
+                        .attr('data-id', ID)
+                        .attr('data-name', Name);
+                    $('<span class="logTimestamp"></span>')
+                        .text('[ ' + Type + ' | ' + ('0' + CT.getHours()).slice(-2) + ":" + ('0' + CT.getMinutes()).slice(-2) + ":" + ('0' + CT.getSeconds()).slice(-2) + ' ]')
+                        .appendTo(openButton);
+                    $('<span class="logChange"></span>')
+                        .text(ID + '. ' + Name + ' : ( ' + PrevValue + ' ) -> ( ' + NewValue + ' )')
+                        .appendTo(openButton);
+                    entry.append(openButton);
+                    if (Type === 'Variable' || Type === 'Switch' || Type === 'Item' || Type === 'Weapon' || Type === 'Armor') {
+                        $('<button type="button" class="logEventSearch"></button>')
+                            .attr('data-type', Type)
+                            .attr('data-id', ID)
+                            .text('Find in map events')
+                            .appendTo(entry);
+                    }
+                    $('.logText').append(entry);
 
                     $('.logText').scrollTop($('.logText')[0].scrollHeight - $('.logText').height());
                 }
             }
+            $(document).on('click', '.logEntryOpen', function () {
+                var tabByType = {
+                    Variable: 'variableLoader',
+                    Switch: 'switchLoader',
+                    Weapon: 'weaponLoader',
+                    Armor: 'armorLoader',
+                    Item: 'itemLoader'
+                };
+                var tab = tabByType[$(this).attr('data-type')];
+                var id = $(this).attr('data-id');
+                if (!tab || !id) return;
+
+                $('span.headerCol[data-toggle="' + tab + '"]').trigger('click');
+                $('.item.logTarget').removeClass('logTarget');
+                var row = $('#' + tab + ' .item').filter(function () {
+                    return String($(this).attr('data-id')) === String(id);
+                }).first();
+                if (row.length) {
+                    row.addClass('logTarget');
+                    row[0].scrollIntoView({ block: 'center' });
+                }
+            });
+            function eventUsesLogTarget(eventData, targetType, targetId) {
+                var found = false;
+                $.each(eventData.pages || [], function (pageIndex, page) {
+                    $.each(page.list || [], function (commandIndex, command) {
+                        var params = command.parameters || [];
+                        if (targetType === 'Switch') {
+                            if (command.code === 111 && params[0] === 0 && Number(params[1]) === targetId) {
+                                found = true;
+                            } else if (command.code === 121 && targetId >= Number(params[0]) && targetId <= Number(params[1])) {
+                                found = true;
+                            }
+                        } else if (targetType === 'Variable') {
+                            if (command.code === 111 && params[0] === 1 && Number(params[1]) === targetId) {
+                                found = true;
+                            } else if (command.code === 122 &&
+                                ((targetId >= Number(params[0]) && targetId <= Number(params[1])) ||
+                                (params[3] === 1 && Number(params[4]) === targetId))) {
+                                found = true;
+                            } else if (command.code === 285 && Number(params[0]) === targetId) {
+                                found = true;
+                            }
+                        } else {
+                            var itemCommandCode = { Item: 126, Weapon: 127, Armor: 128 }[targetType];
+                            var shopType = { Item: 0, Weapon: 1, Armor: 2 }[targetType];
+                            if ((targetType === 'Item' && command.code === 111 && params[0] === 4 && Number(params[1]) === targetId) ||
+                                (command.code === itemCommandCode && Number(params[0]) === targetId) ||
+                                ((command.code === 302 || command.code === 605) && params[0] === shopType && Number(params[1]) === targetId)) {
+                                found = true;
+                            }
+                        }
+                        if (found) return false;
+                    });
+                    if (found) return false;
+                });
+                return found;
+            }
+            function mapTilePasses(mapData, flags, x, y, directionBit) {
+                for (var z = 3; z >= 0; z--) {
+                    var tileId = mapData.data[(z * mapData.height + y) * mapData.width + x];
+                    var flag = flags[tileId] || 0;
+                    if ((flag & 0x10) !== 0) continue;
+                    if ((flag & directionBit) === 0) return true;
+                    if ((flag & directionBit) === directionBit) return false;
+                }
+                return false;
+            }
+            function findNearbyEventTile(mapData, eventData) {
+                var tileset = opener.$dataTilesets && opener.$dataTilesets[mapData.tilesetId];
+                if (!tileset || !tileset.flags || !mapData.data) return null;
+
+                var steps = [
+                    { x: 0, y: -1, direction: 8, reverse: 2 },
+                    { x: -1, y: 0, direction: 4, reverse: 6 },
+                    { x: 1, y: 0, direction: 6, reverse: 4 },
+                    { x: 0, y: 1, direction: 2, reverse: 8 }
+                ];
+                var playerMapId = opener.$gameMap._mapId;
+                var playerX = opener.$gamePlayer.x;
+                var playerY = opener.$gamePlayer.y;
+                steps.sort(function (a, b) {
+                    var distanceA = Math.abs(eventData.x + a.x - playerX) + Math.abs(eventData.y + a.y - playerY);
+                    var distanceB = Math.abs(eventData.x + b.x - playerX) + Math.abs(eventData.y + b.y - playerY);
+                    return playerMapId === mapData.mapId ? distanceA - distanceB : 0;
+                });
+
+                for (var i = 0; i < steps.length; i++) {
+                    var step = steps[i];
+                    var x = eventData.x + step.x;
+                    var y = eventData.y + step.y;
+                    if (x < 0 || y < 0 || x >= mapData.width || y >= mapData.height) continue;
+                    var occupied = (mapData.events || []).some(function (otherEvent) {
+                        return otherEvent && otherEvent.id && otherEvent.id !== eventData.id && otherEvent.x === x && otherEvent.y === y;
+                    });
+                    if (occupied) continue;
+                    if (mapTilePasses(mapData, tileset.flags, eventData.x, eventData.y, step.direction) &&
+                        mapTilePasses(mapData, tileset.flags, x, y, step.reverse)) {
+                        return { x: x, y: y, direction: step.reverse };
+                    }
+                }
+                return null;
+            }
+            function searchLogTargetInEvents(targetType, targetId, targetName) {
+                var mapInfos = opener.$dataMapInfos || [];
+                var maps = [];
+                var matches = [];
+                var failures = [];
+                $.each(mapInfos, function (index, info) {
+                    if (info && info.id) maps.push(info);
+                });
+
+                $('#eventSearchTitle').text('Searching for ' + targetType.toLowerCase() + ' ' + targetId + ': ' + targetName);
+                $('#eventSearchResults').empty().append($('<p></p>').text('Searching ' + maps.length + ' maps...'));
+                $('#eventSearch').show();
+
+                function loadNextMap(index) {
+                    if (index >= maps.length) {
+                        renderEventSearchResults(matches, failures);
+                        return;
+                    }
+                    var mapInfo = maps[index];
+                    var mapFile = 'data/Map' + ('000' + mapInfo.id).slice(-3) + '.json';
+                    $('#eventSearchResults').empty().append($('<p></p>').text('Searching map ' + (index + 1) + ' of ' + maps.length + ': ' + mapInfo.name));
+                    $.ajax({ url: mapFile, dataType: 'json' }).done(function (mapData) {
+                        mapData.mapId = mapInfo.id;
+                        $.each(mapData.events || [], function (eventIndex, eventData) {
+                            if (eventData && eventData.id && eventUsesLogTarget(eventData, targetType, Number(targetId))) {
+                                var nearbyTile = findNearbyEventTile(mapData, eventData);
+                                matches.push({
+                                    mapName: mapInfo.name,
+                                    mapId: mapInfo.id,
+                                    eventName: eventData.name,
+                                    x: eventData.x,
+                                    y: eventData.y,
+                                    eventId: eventData.id,
+                                    nearbyTile: nearbyTile
+                                });
+                            }
+                        });
+                    }).fail(function (xhr, status, error) {
+                        failures.push(mapInfo.name + ' (Map' + ('000' + mapInfo.id).slice(-3) + ')');
+                        console.error('Failed to search events in ' + mapFile + ':', status, error);
+                    }).always(function () {
+                        loadNextMap(index + 1);
+                    });
+                }
+                loadNextMap(0);
+            }
+            function renderEventSearchResults(matches, failures) {
+                var results = $('#eventSearchResults').empty();
+                $('<p></p>').text(matches.length + ' matching event(s) found.').appendTo(results);
+                $.each(matches, function (index, match) {
+                    var result = $('<div class="eventSearchResult"></div>');
+                    $('<span></span>')
+                        .text(match.mapName + ' — ' + match.eventName + ' (Event ' + match.eventId + ') at (' + match.x + ', ' + match.y + ')')
+                        .appendTo(result);
+                    if (match.nearbyTile) {
+                        $('<button type="button" class="eventSearchTeleport">Teleport nearby</button>')
+                            .attr('data-map-id', match.mapId)
+                            .attr('data-x', match.nearbyTile.x)
+                            .attr('data-y', match.nearbyTile.y)
+                            .attr('data-direction', match.nearbyTile.direction)
+                            .appendTo(result);
+                    } else {
+                        $('<span class="eventSearchNoTeleport"></span>')
+                            .text('No walkable adjacent tile')
+                            .appendTo(result);
+                    }
+                    results.append(result);
+                });
+                if (matches.length === 0 && failures.length === 0) {
+                    $('<p></p>').text('No events use this switch or variable.').appendTo(results);
+                }
+                if (failures.length) {
+                    $('<p class="eventSearchError"></p>')
+                        .text('Could not search ' + failures.length + ' map(s): ' + failures.join(', '))
+                        .appendTo(results);
+                }
+            }
+            $(document).on('click', '.logEventSearch', function () {
+                searchLogTargetInEvents($(this).attr('data-type'), $(this).attr('data-id'), $(this).siblings('.logEntryOpen').attr('data-name'));
+            });
+            $(document).on('click', '#closeEventSearch', function () {
+                $('#eventSearch').hide();
+            });
+            $(document).on('click', '.eventSearchTeleport', function () {
+                opener.$gamePlayer.reserveTransfer(
+                    parseInt($(this).attr('data-map-id'), 10),
+                    parseInt($(this).attr('data-x'), 10),
+                    parseInt($(this).attr('data-y'), 10),
+                    parseInt($(this).attr('data-direction'), 10),
+                    0
+                );
+                $('#eventSearch').hide();
+            });
+            $(document).on('click', '#eventSearch', function (event) {
+                if (event.target === this) $(this).hide();
+            });
+            $(document).on('keydown', function (event) {
+                if (event.key === 'Escape') $('#eventSearch').hide();
+            });
             function getParam(Actor, ID) {
                 /*
                     0-MaxHP = Maximum HP
@@ -140,6 +364,84 @@
             function setParam(Actor, ID, Value) {
                 opener.$gameActors.actor(Actor).setParam(ID, parseInt(Value));
             }
+            var instantKillSkillNote = '<cheatInstantKillAllEnemies>';
+            function ensureInstantKillSkill() {
+                var skills = opener.$dataSkills;
+                var skill = null;
+                for (var i = 1; i < skills.length; i++) {
+                    if (skills[i] && skills[i].note && skills[i].note.indexOf(instantKillSkillNote) !== -1) {
+                        skill = skills[i];
+                        break;
+                    }
+                }
+                if (!skill) {
+                    skill = {
+                        id: skills.length,
+                        animationId: 0,
+                        damage: { critical: false, elementId: 0, formula: 'b.hp * 4 + b.def * 4 + 1', type: 1, variance: 0 },
+                        description: 'Deals overwhelming damage to all enemies.',
+                        effects: [],
+                        hitType: 0,
+                        iconIndex: 0,
+                        message1: '%1 uses Instant Kill!',
+                        message2: '',
+                        mpCost: 0,
+                        name: 'Instant Kill (All Enemies)',
+                        note: instantKillSkillNote,
+                        occasion: 1,
+                        repeats: 1,
+                        requiredWtypeId1: 0,
+                        requiredWtypeId2: 0,
+                        scope: 2,
+                        speed: 0,
+                        stypeId: 1,
+                        successRate: 100,
+                        tpCost: 0,
+                        tpGain: 0,
+                        messageType: 1
+                    };
+                    skills[skill.id] = skill;
+                }
+                return skill;
+            }
+            function addInstantKillSkillType(actorId, skillTypeId) {
+                var actorData = opener.$dataActors[actorId];
+                if (!actorData) return;
+                actorData.traits = actorData.traits || [];
+                var hasSkillType = actorData.traits.some(function (trait) {
+                    return trait.code === 41 && trait.dataId === skillTypeId;
+                });
+                if (!hasSkillType) {
+                    actorData.traits.push({ code: 41, dataId: skillTypeId, value: 1 });
+                }
+            }
+            function restoreInstantKillSkill() {
+                var expectedId = opener.$dataSkills.length;
+                var alreadyLearned = (opener.$gameActors._data || []).some(function (actor) {
+                    return actor && actor._skills && actor._skills.indexOf(expectedId) !== -1;
+                });
+                if (!alreadyLearned) return;
+                var skill = ensureInstantKillSkill();
+                (opener.$gameActors._data || []).forEach(function (actor) {
+                    if (actor && actor._skills && actor._skills.indexOf(skill.id) !== -1) {
+                        addInstantKillSkillType(actor.actorId(), skill.stypeId);
+                    }
+                });
+            }
+            function teachInstantKillSkillToAllActors() {
+                var skill = ensureInstantKillSkill();
+                var taughtCount = 0;
+                $.each(opener.$dataActors || [], function (actorId, actorData) {
+                    if (!actorId || !actorData) return;
+                    var actor = opener.$gameActors.actor(actorId);
+                    addInstantKillSkillType(actorId, skill.stypeId);
+                    if (!actor.isLearnedSkill(skill.id)) {
+                        actor.learnSkill(skill.id);
+                        taughtCount++;
+                    }
+                });
+                alert('Instant Kill (All Enemies) is ready. Learned by ' + taughtCount + ' actor(s).');
+            }
             var totalActors, FoundActors;
             function addActors() {
                 $('#actorLoader .actorItem').remove();
@@ -149,7 +451,8 @@
                     var actorHP = opener.$gameActors.actor(aCount).hp;
                     var actorMP = opener.$gameActors.actor(aCount).mp;
                     var actorLevel = opener.$gameActors.actor(aCount).level;
-                    var ActorHTML = '<div class="actorItem" data-id="' + aCount + '"><span class="actorName"><i class="fas fa-user"></i>&nbsp;' + actorName + '</span><span class="itemName"><b class="itemHas">' + actorHP + '</b>HP</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="HP">Set</a><span class="itemName"><b class="itemHas">' + actorMP + '</b>MP</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="MP">Set</a><span class="itemName"><b class="itemHas">' + actorLevel + '</b>Level</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="LVL">Set</a><actorParam></div>';
+                    var actorExp = opener.$gameActors.actor(aCount).currentExp();
+                    var ActorHTML = '<div class="actorItem" data-id="' + aCount + '"><span class="actorName"><i class="fas fa-user"></i>&nbsp;' + actorName + '</span><span class="itemName"><b class="itemHas">' + actorHP + '</b>HP</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="HP">Set</a><span class="itemName"><b class="itemHas">' + actorMP + '</b>MP</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="MP">Set</a><span class="itemName"><b class="itemHas">' + actorLevel + '</b>Level</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="LVL">Set</a><span class="itemName"><b class="itemHas">' + actorExp + '</b>EXP</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="EXP">Add EXP</a><span class="itemName">Add levels</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="ADDLEVELS">Add Levels</a><span class="itemName">Skills</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="SKILL">Add skill</a><actorParam></div>';
                     var ParamHTML = '<label class="ActorStat"><span><b>(MaxHP)</b> Maximum HP</span><input type="number" min=0 max=9999 class="MaxHP" value="' + getParam(aCount, 0) + '" data-id="' + aCount + '"></label><label class="ActorStat"><span><b>(MaxMP)</b> Maximum MP</span><input type="number" min=0 max=9999 class="MaxMP" value="' + getParam(aCount, 1) + '" data-id="' + aCount + '"></label><label class="ActorStat"><span><b>(ATK)</b> Attack</span><input type="number" min=0 max=9999 class="ATK" value="' + getParam(aCount, 2) + '" data-id="' + aCount + '"></label><label class="ActorStat"><span><b>(DEF)</b> Defense</span><input type="number" min=0 max=9999 class="DEF" value="' + getParam(aCount, 3) + '" data-id="' + aCount + '"></label><label class="ActorStat"><span><b>(MAT)</b> Magic Attack</span><input type="number" min=0 max=9999 class="MAT" value="' + getParam(aCount, 4) + '" data-id="' + aCount + '"></label><label class="ActorStat"><span><b>(MDEF)</b> Magic Defense</span><input type="number" min=0 max=9999 class="MDEF" value="' + getParam(aCount, 5) + '" data-id="' + aCount + '"></label><label class="ActorStat"><span><b>(AGI)</b> Agility</span><input type="number" min=0 max=9999 class="AGI" value="' + getParam(aCount, 6) + '" data-id="' + aCount + '"></label><label class="ActorStat"><span><b>(LUK)</b> Luck</span><input type="number" min=0 max=9999 class="LUK" value="' + getParam(aCount, 7) + '" data-id="' + aCount + '"></label>';
                     try {
                         opener.$gameActors.actor(aCount).setParam(1, getParam(aCount, 1));
@@ -168,11 +471,13 @@
                     var actorHP = opener.$gameActors._data[i]._hp;
                     var actorMP = opener.$gameActors._data[i]._mp;
                     var actorLevel = opener.$gameActors._data[i]._level;
+                    var actorExp = opener.$gameActors._data[i].currentExp();
 
                     try {
                         $(this).children('.itemName')[0].children[0].innerText = actorHP; //HP
                         $(this).children('.itemName')[1].children[0].innerText = actorMP; //MP
                         $(this).children('.itemName')[2].children[0].innerText = actorLevel; //Level
+                        $(this).children('.itemName')[3].children[0].innerText = actorExp; //EXP
                     } catch (err) { }
 
                     if (focused !== "MaxHP") {
@@ -204,6 +509,18 @@
                 if (totalActors > FoundActors) {
                     addActors();
                 }
+            }
+            function openSkillPicker(actorId) {
+                var skillList = $('#skillPickerList').empty();
+                $.each(opener.$dataSkills || [], function (index, skill) {
+                    if (!skill || !skill.id || typeof skill.name !== 'string' || !$.trim(skill.name)) return;
+                    $('<button type="button" class="skillChoice"></button>')
+                        .attr('data-id', skill.id)
+                        .text(skill.id + ': ' + skill.name)
+                        .appendTo(skillList);
+                });
+                $('#skillPicker').attr('data-actor-id', actorId).show();
+                $('#skillSearch').val('').trigger('input').focus();
             }
             $(document).on('change, click, keypress', '.MaxHP, .MaxMP, .ATK, .DEF, .MAT, .MDEF, .AGI, .LUK', function () {
                 var Actor = $(this).attr('data-id');
@@ -290,7 +607,7 @@
                         $(this).children('.itemName').children('.itemHas').attr('data-has', inPosession);
                         $(this).children('.itemName').children('.itemHas').text("(" + inPosession + ")");
                         if (PrevValue != inPosession && !isNaN(PrevValue) || !isNaN(inPosession)) {
-                            log(inName, logType, PrevValue, inPosession);
+                            log(inName, logType, PrevValue, inPosession, id);
                         }
                     });
                 }
@@ -331,7 +648,7 @@
                         }
 
                         if (PrevValue.toLowerCase() != inPosession.toLowerCase()) {
-                            log(inName, logType, PrevValue, inPosession);
+                            log(inName, logType, PrevValue, inPosession, id);
                         }
                     });
                 }
@@ -339,7 +656,7 @@
             function getMaps() {
                 $.each(opener.$dataMapInfos, function (i, obj) {
                     if (i != 0 && opener.$dataMapInfos[i]) {
-                        $('.selMap').append('<option value="' + opener.$dataMapInfos[i].id + '">' + opener.$dataMapInfos[i].name + '</option>');
+                        $('.selMap').append('<option value="' + obj.id + '">' + obj.id + ': ' + obj.name + '</option>');
                     }
                 });
                 updateMap();
@@ -418,8 +735,10 @@
                 }
                 var PrevValue;
                 if (fileType == "system.json" && isBoolean) {
-                    PrevValue = $('#switchLoader [data-id="' + id + '"][data-type="' + fileType + '"]').siblings('.itemName').children('.itemHas').attr('data-has');
-                    $('#switchLoader [data-id="' + id + '"][data-type="' + fileType + '"]').parent('.item').html('<span class="itemName"><b class="itemHas" data-has="' + inPosession + '">(' + showPosession + ')</b>' + inName + '</span><a href="javascript:void(0);" draggable="false" class="boolean" data-id="' + id + '" data-name="' + inName + '" data-type="' + fileType + '">' + buttonText + '</a>');
+                    var switchRow = $('#switchLoader [data-id="' + id + '"][data-type="' + fileType + '"]').parent('.item');
+                    var itemIndex = switchRow.children('.itemName').children('.index').text() || id;
+                    PrevValue = switchRow.children('.itemName').children('.itemHas').attr('data-has');
+                    switchRow.html('<span class="itemName"><b class="index">' + itemIndex + '</b><b class="itemHas" data-has="' + inPosession + '">(' + showPosession + ')</b>' + inName + '</span><a href="javascript:void(0);" draggable="false" class="boolean" data-id="' + id + '" data-name="' + inName + '" data-type="' + fileType + '">' + buttonText + '</a>');
 
                     if (inPosession == "0" | inPosession == "false") {
                         inPosession = "False";
@@ -432,10 +751,15 @@
                         PrevValue = "True";
                     }
                 } else {
-                    PrevValue = $('[data-id="' + id + '"][data-type="' + fileType + '"]').not('.boolean').siblings('.itemName').children('.itemHas').attr('data-has');
-                    $('[data-id="' + id + '"][data-type="' + fileType + '"]').not('.boolean').parent('.item').html('<a href="javascript:void(0);" draggable="false" class="addToFav"></a><span class="itemName"><b class="itemHas" data-has="' + inPosession + '">(' + inPosession + ')</b>' + inName + '</span><a href="javascript:void(0);" draggable="false" class="addToItem">+' + easyEdit + '</a><a href="javascript:void(0);" draggable="false" class="removeFromItem">-' + easyEdit + '</a><a href="javascript:void(0);" draggable="false" class="' + buttonClass + '" data-id="' + id + '" data-name="' + inName + '" data-type="' + fileType + '">' + buttonText + '</a>');
+                    var variableRows = $('[data-id="' + id + '"][data-type="' + fileType + '"]').not('.boolean').parent('.item');
+                    PrevValue = variableRows.children('.itemName').children('.itemHas').attr('data-has');
+                    variableRows.each(function () {
+                        var itemIndex = $(this).children('.itemName').children('.index').text();
+                        var indexMarkup = itemIndex ? '<b class="index">' + itemIndex + '</b>' : '';
+                        $(this).html('<a href="javascript:void(0);" draggable="false" class="addToFav"></a><span class="itemName">' + indexMarkup + '<b class="itemHas" data-has="' + inPosession + '">(' + inPosession + ')</b>' + inName + '</span><a href="javascript:void(0);" draggable="false" class="addToItem">+' + easyEdit + '</a><a href="javascript:void(0);" draggable="false" class="removeFromItem">-' + easyEdit + '</a><a href="javascript:void(0);" draggable="false" class="' + buttonClass + '" data-id="' + id + '" data-name="' + inName + '" data-type="' + fileType + '">' + buttonText + '</a>');
+                    });
                 }
-                log(inName, logType, PrevValue, inPosession);
+                log(inName, logType, PrevValue, inPosession, id);
             }
             //       (ID of item, Amount ot add)
             function addItem(id, value, fileType, set, isBoolean) {
@@ -550,8 +874,43 @@
                             opener.$gameActors._data[id]._level = parseInt(value);
                         }
                     }
+                } else if (type == "EXP") {
+                    actor = opener.$gameActors.actor(id);
+                    value = prompt("How much EXP to add?", 1);
+                    if (value != null && value !== "" && !isNaN(value) && parseInt(value, 10) > 0) {
+                        actor.changeExp(actor.currentExp() + parseInt(value, 10), false);
+                    }
+                } else if (type == "ADDLEVELS") {
+                    actor = opener.$gameActors.actor(id);
+                    value = prompt("How many levels to add?", 1);
+                    if (value != null && value !== "" && !isNaN(value) && parseInt(value, 10) > 0) {
+                        actor.changeLevel(actor.level + parseInt(value, 10), false);
+                    }
+                } else if (type == "SKILL") {
+                    openSkillPicker(id);
                 }
                 refreshActor();
+            });
+            $(document).on('input', '#skillSearch', function () {
+                var query = $(this).val().toLowerCase();
+                $('#skillPickerList .skillChoice').each(function () {
+                    $(this).toggle($(this).text().toLowerCase().indexOf(query) !== -1);
+                });
+            });
+            $(document).on('click', '.skillChoice', function () {
+                var actorId = $('#skillPicker').attr('data-actor-id');
+                opener.$gameActors.actor(actorId).learnSkill(parseInt($(this).attr('data-id'), 10));
+                $('#skillPicker').hide();
+                refreshActor();
+            });
+            $(document).on('click', '#closeSkillPicker', function () {
+                $('#skillPicker').hide();
+            });
+            $(document).on('click', '#skillPicker', function (event) {
+                if (event.target === this) $(this).hide();
+            });
+            $(document).on('keydown', function (event) {
+                if (event.key === 'Escape') $('#skillPicker').hide();
             });
 
             $(document).on('click', '.addToItem', function (i, value) {
@@ -895,7 +1254,7 @@ function populateItems(file, target, isSwitch) {
                     $(target).append(
                         '<div class="item" data-id="' + obj.id + '">' +
                             '<a href="javascript:void(0);" draggable="false" class="addToFav"></a>' +
-                            '<span class="itemName"><b class=index>' + i + '</b>' +
+                            '<span class="itemName"><b class=index>' + obj.id + '</b>' +
                             '<b class="itemHas" data-has="' + inPosession + '">(' + inPosession + ')</b>' +
                             obj.name + '</span>' +
                             '<a href="javascript:void(0);" draggable="false" class="addToItem">+' + easyEdit + '</a>' +
@@ -995,7 +1354,122 @@ function populateItems(file, target, isSwitch) {
                             chars.recoverAll();
                         });
                         break;
+                    case 'GiveInstantKillSkill':
+                        teachInstantKillSkillToAllActors();
+                        break;
+                    case 'CaptureScreenshot':
+                        captureGameScreenshot();
+                        break;
                 }
+            });
+            function captureGameScreenshot() {
+                try {
+                    var screenshot = opener.SceneManager.snap();
+                    if (!screenshot || !screenshot._canvas) {
+                        throw new Error('The game did not provide a screenshot canvas.');
+                    }
+                    var imageData = screenshot._canvas.toDataURL('image/png');
+                    var imageBase64 = imageData.replace(/^data:image\/png;base64,/, '');
+                    if (imageBase64 === imageData) {
+                        throw new Error('The game screenshot could not be encoded as PNG.');
+                    }
+
+                    var fs = require('fs');
+                    var path = require('path');
+                    var screenshotDirectory = path.join(process.cwd(), 'Screenshots');
+                    if (!fs.existsSync(screenshotDirectory)) {
+                        fs.mkdirSync(screenshotDirectory);
+                    }
+                    var now = new Date();
+                    var timestamp = [
+                        now.getFullYear(),
+                        ('0' + (now.getMonth() + 1)).slice(-2),
+                        ('0' + now.getDate()).slice(-2),
+                        '_',
+                        ('0' + now.getHours()).slice(-2),
+                        ('0' + now.getMinutes()).slice(-2),
+                        ('0' + now.getSeconds()).slice(-2),
+                        '_',
+                        ('00' + now.getMilliseconds()).slice(-3)
+                    ].join('');
+                    var screenshotPath = path.join(screenshotDirectory, 'Screenshot_' + timestamp + '.png');
+                    fs.writeFileSync(screenshotPath, Buffer.from(imageBase64, 'base64'));
+                    alert('Screenshot saved to:\n' + screenshotPath);
+                } catch (error) {
+                    console.error('Failed to capture game screenshot:', error);
+                    alert('Could not save screenshot: ' + error.message);
+                }
+            }
+            function getHpTeam(type) {
+                return type === 'enemy' ? opener.$gameTroop.members() : opener.$gameParty.members();
+            }
+            function refreshBattlerHpControls() {
+                var container = $('#battlerHpControls').empty();
+                var groups = [
+                    { type: 'enemy', title: 'Current enemies', battlers: opener.$gameTroop.members() },
+                    { type: 'party', title: 'Party members', battlers: opener.$gameParty.members() }
+                ];
+                $.each(groups, function (groupIndex, group) {
+                    var team = $('<div class="hpTeam"></div>').attr('data-target-type', group.type);
+                    $('<h3></h3>').text(group.title + ' (' + group.battlers.length + ')').appendTo(team);
+                    if (!group.battlers.length) {
+                        $('<p></p>').text(group.type === 'enemy' ? 'No current enemies.' : 'No party members.').appendTo(team);
+                        container.append(team);
+                        return;
+                    }
+                    $('<p></p>').text('Apply the same HP target to every member of this team:').appendTo(team);
+                    var presets = $('<div class="hpPresets"></div>').appendTo(team);
+                    $('<button type="button" class="hpPreset"></button>')
+                        .attr('data-mode', 'value')
+                        .attr('data-value', '1')
+                        .text('1 HP')
+                        .appendTo(presets);
+                    $.each([10, 25, 50, 75, 100], function (presetIndex, percent) {
+                        $('<button type="button" class="hpPreset"></button>')
+                            .attr('data-mode', 'percent')
+                            .attr('data-value', percent)
+                            .text(percent + '% HP')
+                            .appendTo(presets);
+                    });
+                    var custom = $('<div class="hpCustom"></div>').appendTo(team);
+                    $('<input type="number" min="0" step="1" class="hpValueInput" placeholder="HP value">').appendTo(custom);
+                    $('<button type="button" class="hpSetValue">Set HP for team</button>').appendTo(custom);
+                    $('<input type="number" min="0" max="100" step="any" class="hpPercentInput" placeholder="% of max HP">').appendTo(custom);
+                    $('<button type="button" class="hpSetPercent">Set % for team</button>').appendTo(custom);
+                    container.append(team);
+                });
+            }
+            function setBattlerTeamHp(type, mode, value) {
+                var battlers = getHpTeam(type);
+                if (!battlers.length) {
+                    refreshBattlerHpControls();
+                    return;
+                }
+                var amount = Number(value);
+                if (!isFinite(amount) || amount < 0 || (mode === 'percent' && amount > 100)) {
+                    alert(mode === 'percent' ? 'Enter a percentage from 0 to 100.' : 'Enter a non-negative HP value.');
+                    return;
+                }
+                $.each(battlers, function (index, battler) {
+                    var targetHp = mode === 'percent' ? Math.round(battler.mhp * amount / 100) : Math.floor(amount);
+                    targetHp = Math.max(0, Math.min(battler.mhp, targetHp));
+                    battler.gainHp(targetHp - battler.hp);
+                });
+                refreshBattlerHpControls();
+            }
+            $(document).on('click', '.hpPreset', function () {
+                var team = $(this).closest('.hpTeam');
+                setBattlerTeamHp(team.attr('data-target-type'), $(this).attr('data-mode'), $(this).attr('data-value'));
+            });
+            $(document).on('click', '.hpSetValue, .hpSetPercent', function () {
+                var team = $(this).closest('.hpTeam');
+                var isPercent = $(this).hasClass('hpSetPercent');
+                var input = team.find(isPercent ? '.hpPercentInput' : '.hpValueInput');
+                if (input.val() === '') {
+                    alert(isPercent ? 'Enter a percentage from 0 to 100.' : 'Enter an HP value.');
+                    return;
+                }
+                setBattlerTeamHp(team.attr('data-target-type'), isPercent ? 'percent' : 'value', input.val());
             });
             function CheckAutoWin() {
                 if (opener.$gameParty.isAutoWinBattle()) {
@@ -1472,6 +1946,51 @@ function populateItems(file, target, isSwitch) {
 
     .experimentItem, .locationItem {
         clear: both;
+    }
+
+    #battlerHpControls {
+        clear: both;
+        padding-top: 8px;
+    }
+
+    #battlerHpControls h3 {
+        margin: 8px 0 4px;
+        font-size: 15px;
+    }
+
+    .hpTeam {
+        clear: both;
+        margin: 5px 0;
+        padding: 6px;
+        border: 1px solid #236F98;
+        background: rgba(56, 126, 163, .12);
+    }
+
+    .hpTeam p {
+        margin: 4px 0;
+    }
+
+    .hpPresets, .hpCustom {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin-top: 4px;
+    }
+
+    .hpTeam button {
+        float: none;
+        min-height: 26px;
+        padding: 3px 6px;
+        border: 1px solid #236F98;
+        background: #387EA3;
+        color: #0A344A;
+        cursor: pointer;
+    }
+
+    .hpCustom input {
+        box-sizing: border-box;
+        width: 120px;
+        min-height: 26px;
     }
 
     .actorItem, #goldLoader {
@@ -2251,10 +2770,113 @@ function populateItems(file, target, isSwitch) {
         margin: 0;
         width: 100%;
         height: calc(100% - 80px);
-        resize: none;
-        overflow: scroll;
-        white-space: nowrap;
-        outline: none;
+        overflow-y: auto;
+        white-space: normal;
+    }
+
+    .logEntry {
+        display: flex;
+        align-items: flex-start;
+        gap: 6px;
+        box-sizing: border-box;
+        float: none;
+        width: 100%;
+        padding: 5px;
+    }
+
+    .logEntryOpen, .logEventSearch {
+        float: none;
+        border: 0;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+    }
+
+    .logEntryOpen {
+        flex: 1;
+        padding: 0;
+        text-align: left;
+    }
+
+    .logEventSearch {
+        flex: none;
+        padding: 2px 5px;
+        border: 1px solid #387EA3;
+        color: #55A2CB;
+        font-size: 12px;
+    }
+
+    .logEntryOpen:hover, .logEventSearch:hover {
+        background: rgba(56, 126, 163, .2);
+    }
+
+    .logTimestamp, .logChange {
+        display: block;
+        float: none;
+    }
+
+    #eventSearch {
+        display: none;
+        position: fixed;
+        inset: 0;
+        z-index: 10000000;
+        padding: 24px;
+        background: rgba(0, 0, 0, .65);
+    }
+
+    #eventSearch .eventSearchPanel {
+        box-sizing: border-box;
+        width: min(650px, 100%);
+        max-height: 80vh;
+        margin: 5vh auto 0;
+        padding: 16px;
+        overflow: auto;
+        background: #f1f1f1;
+        border: 1px solid #9c9c9c;
+        border-radius: 4px;
+        color: #0A344A;
+    }
+
+    #eventSearchResults {
+        max-height: 60vh;
+        overflow-y: auto;
+    }
+
+    .eventSearchResult {
+        padding: 6px 0;
+        border-bottom: 1px solid #bcdbec;
+    }
+
+    .eventSearchTeleport {
+        display: block;
+        float: none;
+        margin-top: 5px;
+        padding: 4px 8px;
+        border: 1px solid #236F98;
+        background: #387EA3;
+        color: #0A344A;
+        cursor: pointer;
+    }
+
+    .eventSearchNoTeleport {
+        display: block;
+        margin-top: 5px;
+        color: #933f3f;
+    }
+
+    .eventSearchError {
+        color: #933f3f;
+    }
+
+    #closeEventSearch {
+        margin-top: 10px;
+        padding: 6px 14px;
+    }
+
+    .item.logTarget {
+        outline: 2px solid #e2a3a3;
+        outline-offset: -2px;
     }
 
     .contextMenu, .contextMenuHelp {
@@ -2269,6 +2891,56 @@ function populateItems(file, target, isSwitch) {
         background-color: #f1f1f1;
         border: 1px solid #9c9c9c;
         border-radius: 2px;
+    }
+
+    #skillPicker {
+        display: none;
+        position: fixed;
+        inset: 0;
+        z-index: 10000000;
+        padding: 24px;
+        background: rgba(0, 0, 0, .65);
+    }
+
+    #skillPicker .skillPickerPanel {
+        width: min(520px, 100%);
+        max-height: 80vh;
+        margin: 5vh auto 0;
+        padding: 16px;
+        overflow: auto;
+        background: #f1f1f1;
+        border: 1px solid #9c9c9c;
+        border-radius: 4px;
+        color: #0A344A;
+    }
+
+    #skillSearch {
+        box-sizing: border-box;
+        width: 100%;
+        margin: 10px 0;
+        padding: 8px;
+    }
+
+    #skillPickerList {
+        max-height: 55vh;
+        overflow-y: auto;
+    }
+
+    #skillPickerList .skillChoice, #closeSkillPicker {
+        display: block;
+        box-sizing: border-box;
+        width: 100%;
+        margin: 2px 0;
+        padding: 8px;
+        border: 1px solid #236F98;
+        background: #fff;
+        color: #0A344A;
+        text-align: left;
+        cursor: pointer;
+    }
+
+    #skillPickerList .skillChoice:hover, #closeSkillPicker:hover {
+        background: #daeef9;
     }
 
     .contextMenuHelp {
@@ -2387,6 +3059,10 @@ function populateItems(file, target, isSwitch) {
                     <span class="itemName"><i class="fas fa-flask-potion"></i>&nbsp;Recover all</span>
                     <a href="javascript:void(0);" draggable="false" class="BattleManager" data-type="Recover">Recover</a>
                 </div>
+                <div class="experimentItem">
+                    <span class="itemName">Instant kill all enemies skill</span>
+                    <a href="javascript:void(0);" draggable="false" class="BattleManager" data-type="GiveInstantKillSkill">Give to all actors</a>
+                </div>
             </div>
             <div class="actorItem">
             </div>
@@ -2404,6 +3080,10 @@ function populateItems(file, target, isSwitch) {
             <div class="experimentItem">
                 <span class="itemName">Allow to skip text</span>
                 <a href="javascript:void(0);" draggable="false" class="GameTextManager" data-type="SkipWindowText">Disable</a>
+            </div>
+            <div class="experimentItem">
+                <span class="itemName">Capture game screenshot</span>
+                <a href="javascript:void(0);" draggable="false" class="BattleManager" data-type="CaptureScreenshot">Save PNG</a>
             </div>
             <hr>
             <div class="experimentItem">
@@ -2426,6 +3106,8 @@ function populateItems(file, target, isSwitch) {
                 <span class="itemName">Auto win battles</span>
                 <a href="javascript:void(0);" draggable="false" class="BattleManager" data-type="AutoWin">Enable</a>
             </div>
+            <hr>
+            <div id="battlerHpControls"></div>
             <hr>
             <div class="experimentItem">
                 <span class="itemName">+1 to all weapons</span>
@@ -2463,7 +3145,7 @@ function populateItems(file, target, isSwitch) {
                 <fieldset>
                     <span class="title">Log</span>
                     <span class="description">Shows a detailed log of changes to variables, switches and items.</span>
-                    <textarea class="logText"></textarea>
+                    <div class="logText" role="log" aria-live="polite"></div>
                 </fieldset>
             </label>
         </div>
@@ -2546,4 +3228,19 @@ function populateItems(file, target, isSwitch) {
     <ul>
         <li data-type="help"><i class="fas fa-info-circle"></i>&nbsp;Help</li>
     </ul>
+</div>
+<div id="skillPicker" role="dialog" aria-modal="true" aria-labelledby="skillPickerTitle">
+    <div class="skillPickerPanel">
+        <strong id="skillPickerTitle">Choose a skill to add</strong>
+        <input type="search" id="skillSearch" placeholder="Search skills by ID or name">
+        <div id="skillPickerList"></div>
+        <button type="button" id="closeSkillPicker">Cancel</button>
+    </div>
+</div>
+<div id="eventSearch" role="dialog" aria-modal="true" aria-labelledby="eventSearchTitle">
+    <div class="eventSearchPanel">
+        <strong id="eventSearchTitle">Event search</strong>
+        <div id="eventSearchResults"></div>
+        <button type="button" id="closeEventSearch">Close</button>
+    </div>
 </div>
