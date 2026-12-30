@@ -940,7 +940,11 @@
             $(document).on('click', '.removeFromItem', function (i, value) {
                 var id = $(this).siblings('a').last().attr('data-id');
                 var dataType = $(this).siblings('a').last().attr('data-type');
-                addItem(id, parseInt(parseInt($(this).siblings('.itemName').children('b').attr('data-has')) - easyEdit), dataType, true);
+                var currentValue = Number($(this).siblings('.itemName').children('.itemHas').attr('data-has'));
+                var decrement = Number(easyEdit);
+                if (!Number.isFinite(currentValue)) currentValue = 0;
+                if (!Number.isFinite(decrement)) return;
+                addItem(id, currentValue - decrement, dataType, true);
                 refreshItem(id, dataType);
             });
             $(document).on('click', '.addItemAll', function (i, value) {
@@ -1304,18 +1308,10 @@ function populateItems(file, target, isSwitch) {
             });
             $('#search').on('input', function () {
                 if ($(this).val() != "Click to search") {
+                    var search = $.trim($(this).val()).toLowerCase();
                     $('.item').each(function () {
-                        var search = $('#search').val();
                         var item = $(this).children('.itemName').text().toLowerCase();
-                        if (search !== '') {
-                            if (item.indexOf(search) >= 0) {
-                                $(this).show();
-                            } else {
-                                $(this).hide();
-                            }
-                        } else {
-                            $(this).show();
-                        }
+                        $(this).toggle(search === '' || item.indexOf(search) >= 0);
                     });
                 }
             });
