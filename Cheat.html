@@ -250,109 +250,6 @@
                 });
                 return found;
             }
-            function mapTilePasses(mapData, flags, x, y, directionBit) {
-                for (var z = 3; z >= 0; z--) {
-                    var tileId = mapData.data[(z * mapData.height + y) * mapData.width + x];
-                    var flag = flags[tileId] || 0;
-                    if ((flag & 0x10) !== 0) continue;
-                    if ((flag & directionBit) === 0) return true;
-                    if ((flag & directionBit) === directionBit) return false;
-                }
-                return false;
-            }
-            function hasWalkableExit(mapData, flags, x, y) {
-                var steps = [
-                    { x: 0, y: -1, direction: 8, reverse: 2 },
-                    { x: -1, y: 0, direction: 4, reverse: 6 },
-                    { x: 1, y: 0, direction: 6, reverse: 4 },
-                    { x: 0, y: 1, direction: 2, reverse: 8 }
-                ];
-                for (var i = 0; i < steps.length; i++) {
-                    var step = steps[i];
-                    var nextX = x + step.x;
-                    var nextY = y + step.y;
-                    if (nextX < 0 || nextY < 0 || nextX >= mapData.width || nextY >= mapData.height) continue;
-                    var occupied = (mapData.events || []).some(function (eventData) {
-                        return eventData && eventData.id && eventData.x === nextX && eventData.y === nextY;
-                    });
-                    if (occupied) continue;
-                    if (mapTilePasses(mapData, flags, x, y, step.direction) &&
-                        mapTilePasses(mapData, flags, nextX, nextY, step.reverse)) {
-                        return true;
-                    }
-                }
-                return false;
-            }
-            function findNearbyEventTile(mapData, eventData) {
-                var tileset = opener.$dataTilesets && opener.$dataTilesets[mapData.tilesetId];
-                if (!tileset || !tileset.flags || !mapData.data) return null;
-
-                var nearbyRadius = 5;
-                var playerMapId = opener.$gameMap._mapId;
-                var playerX = opener.$gamePlayer.x;
-                var playerY = opener.$gamePlayer.y;
-                var candidates = [];
-                var steps = [
-                    { x: 0, y: -1, direction: 8, reverse: 2 },
-                    { x: -1, y: 0, direction: 4, reverse: 6 },
-                    { x: 1, y: 0, direction: 6, reverse: 4 },
-                    { x: 0, y: 1, direction: 2, reverse: 8 }
-                ];
-                var visited = {};
-                var queue = [];
-                function isOccupied(x, y) {
-                    return (mapData.events || []).some(function (otherEvent) {
-                        return otherEvent && otherEvent.id && otherEvent.x === x && otherEvent.y === y;
-                    });
-                }
-                function addCandidate(x, y, distanceFromEvent) {
-                    var deltaX = x - eventData.x;
-                    var deltaY = y - eventData.y;
-                    var direction = Math.abs(deltaX) > Math.abs(deltaY) ?
-                        (deltaX > 0 ? 4 : 6) : (deltaY > 0 ? 8 : 2);
-                    candidates.push({
-                        x: x,
-                        y: y,
-                        direction: direction,
-                        distanceFromEvent: distanceFromEvent,
-                        distanceFromPlayer: Math.abs(x - playerX) + Math.abs(y - playerY)
-                    });
-                }
-                for (var i = 0; i < steps.length; i++) {
-                    var start = { x: eventData.x + steps[i].x, y: eventData.y + steps[i].y };
-                    var startKey = start.x + ',' + start.y;
-                    if (start.x < 0 || start.y < 0 || start.x >= mapData.width || start.y >= mapData.height ||
-                        isOccupied(start.x, start.y) || !hasWalkableExit(mapData, tileset.flags, start.x, start.y) ||
-                        visited[startKey]) continue;
-                    visited[startKey] = true;
-                    queue.push({ x: start.x, y: start.y, distance: 1 });
-                }
-                for (var queueIndex = 0; queueIndex < queue.length; queueIndex++) {
-                    var current = queue[queueIndex];
-                    addCandidate(current.x, current.y, current.distance);
-                    if (current.distance >= nearbyRadius) continue;
-                    for (var stepIndex = 0; stepIndex < steps.length; stepIndex++) {
-                        var step = steps[stepIndex];
-                        var nextX = current.x + step.x;
-                        var nextY = current.y + step.y;
-                        var nextKey = nextX + ',' + nextY;
-                        if (nextX < 0 || nextY < 0 || nextX >= mapData.width || nextY >= mapData.height ||
-                            visited[nextKey] || isOccupied(nextX, nextY) ||
-                            !hasWalkableExit(mapData, tileset.flags, nextX, nextY) ||
-                            !mapTilePasses(mapData, tileset.flags, current.x, current.y, step.direction) ||
-                            !mapTilePasses(mapData, tileset.flags, nextX, nextY, step.reverse)) continue;
-                        visited[nextKey] = true;
-                        queue.push({ x: nextX, y: nextY, distance: current.distance + 1 });
-                    }
-                }
-                candidates.sort(function (a, b) {
-                    return a.distanceFromEvent - b.distanceFromEvent ||
-                        (playerMapId === mapData.mapId ? a.distanceFromPlayer - b.distanceFromPlayer : 0) ||
-                        a.y - b.y || a.x - b.x;
-                });
-                if (!candidates.length) return null;
-                return { x: candidates[0].x, y: candidates[0].y, direction: candidates[0].direction };
-            }
             function searchLogTargetInEvents(targetType, targetId, targetName) {
                 var mapInfos = opener.$dataMapInfos || [];
                 var maps = [];
@@ -378,15 +275,13 @@
                         mapData.mapId = mapInfo.id;
                         $.each(mapData.events || [], function (eventIndex, eventData) {
                             if (eventData && eventData.id && eventUsesLogTarget(eventData, targetType, Number(targetId))) {
-                                var nearbyTile = findNearbyEventTile(mapData, eventData);
                                 matches.push({
                                     mapName: mapInfo.name,
                                     mapId: mapInfo.id,
                                     eventName: eventData.name,
                                     x: eventData.x,
                                     y: eventData.y,
-                                    eventId: eventData.id,
-                                    nearbyTile: nearbyTile
+                                    eventId: eventData.id
                                 });
                             }
                         });
@@ -407,18 +302,11 @@
                     $('<span></span>')
                         .text(match.mapName + ' — ' + match.eventName + ' (Event ' + match.eventId + ') at (' + match.x + ', ' + match.y + ')')
                         .appendTo(result);
-                    if (match.nearbyTile) {
-                        $('<button type="button" class="eventSearchTeleport">Teleport nearby</button>')
-                            .attr('data-map-id', match.mapId)
-                            .attr('data-x', match.nearbyTile.x)
-                            .attr('data-y', match.nearbyTile.y)
-                            .attr('data-direction', match.nearbyTile.direction)
-                            .appendTo(result);
-                    } else {
-                        $('<span class="eventSearchNoTeleport"></span>')
-                            .text('No nearby walkable area')
-                            .appendTo(result);
-                    }
+                    $('<button type="button" class="eventSearchTeleport">Teleport nearby</button>')
+                        .attr('data-map-id', match.mapId)
+                        .attr('data-event-x', match.x)
+                        .attr('data-event-y', match.y)
+                        .appendTo(result);
                     results.append(result);
                 });
                 if (matches.length === 0 && failures.length === 0) {
@@ -436,14 +324,119 @@
             $(document).on('click', '#closeEventSearch', function () {
                 $('#eventSearch').hide();
             });
+            function findRuntimePassableLocation(gameMap, centerX, centerY) {
+                var width = gameMap.width();
+                var height = gameMap.height();
+                var directions = [
+                    { direction: 2, dx: 0, dy: 1, reverse: 8 },
+                    { direction: 4, dx: -1, dy: 0, reverse: 6 },
+                    { direction: 6, dx: 1, dy: 0, reverse: 4 },
+                    { direction: 8, dx: 0, dy: -1, reverse: 2 }
+                ];
+
+                for (var distance = 1; distance < width + height; distance++) {
+                    for (var y = 0; y < height; y++) {
+                        for (var x = 0; x < width; x++) {
+                            if (Math.abs(x - centerX) + Math.abs(y - centerY) !== distance) continue;
+                            if (gameMap.eventsXy(x, y).length > 0) continue;
+
+                            var hasExit = directions.some(function (step) {
+                                var nextX = x + step.dx;
+                                var nextY = y + step.dy;
+                                if (!gameMap.isValid(nextX, nextY) || gameMap.eventsXy(nextX, nextY).length > 0) return false;
+                                return gameMap.isPassable(x, y, step.direction) &&
+                                    gameMap.isPassable(nextX, nextY, step.reverse);
+                            });
+                            if (hasExit) return { x: x, y: y };
+                        }
+                    }
+                }
+                return null;
+            }
+            function faceEventFromLocation(player, x, y, eventX, eventY) {
+                var deltaX = eventX - x;
+                var deltaY = eventY - y;
+                if (Math.abs(deltaX) > Math.abs(deltaY)) {
+                    player.setDirection(deltaX > 0 ? 6 : 4);
+                } else {
+                    player.setDirection(deltaY > 0 ? 2 : 8);
+                }
+            }
             $(document).on('click', '.eventSearchTeleport', function () {
-                opener.$gamePlayer.reserveTransfer(
-                    parseInt($(this).attr('data-map-id'), 10),
-                    parseInt($(this).attr('data-x'), 10),
-                    parseInt($(this).attr('data-y'), 10),
-                    parseInt($(this).attr('data-direction'), 10),
-                    0
-                );
+                var mapId = Number($(this).attr('data-map-id'));
+                var eventX = Number($(this).attr('data-event-x'));
+                var eventY = Number($(this).attr('data-event-y'));
+                if (!opener.$dataMapInfos || !opener.$dataMapInfos[mapId] || !Number.isFinite(eventX) || !Number.isFinite(eventY)) {
+                    console.error('Cannot teleport: invalid map or event coordinates.', mapId, eventX, eventY);
+                    return;
+                }
+                function movePlayerToPassableLocation() {
+                    var location = findRuntimePassableLocation(opener.$gameMap, eventX, eventY);
+                    if (!location) {
+                        console.error('No passable location found near event.', mapId, eventX, eventY);
+                        return false;
+                    }
+                    opener.$gamePlayer.locate(location.x, location.y);
+                    faceEventFromLocation(opener.$gamePlayer, location.x, location.y, eventX, eventY);
+                    opener.$gamePlayer.refresh();
+                    console.log('Teleported near event:', {
+                        mapId: mapId,
+                        mapName: opener.$dataMapInfos[mapId].name,
+                        x: location.x,
+                        y: location.y
+                    });
+                    return true;
+                }
+
+                if (opener.__cheatEventTeleportPending) {
+                    console.warn('A teleport request is already pending.');
+                    return;
+                }
+                if (opener.$gameMap.mapId() === mapId) {
+                    movePlayerToPassableLocation();
+                    $('#eventSearch').hide();
+                    return;
+                }
+
+                var sceneMapPrototype = opener.Scene_Map && opener.Scene_Map.prototype;
+                if (!sceneMapPrototype || typeof sceneMapPrototype.onMapLoaded !== 'function') {
+                    console.error('Cannot teleport: map loading hook is unavailable.');
+                    return;
+                }
+                var originalOnMapLoaded = sceneMapPrototype.onMapLoaded;
+                var completed = false;
+                var timeoutId;
+                function restoreHook() {
+                    if (completed) return;
+                    completed = true;
+                    if (sceneMapPrototype.onMapLoaded === onMapLoaded) {
+                        sceneMapPrototype.onMapLoaded = originalOnMapLoaded;
+                    }
+                    opener.__cheatEventTeleportPending = false;
+                    if (timeoutId) opener.clearTimeout(timeoutId);
+                }
+                function onMapLoaded() {
+                    originalOnMapLoaded.apply(this, arguments);
+                    if (completed || opener.$gameMap.mapId() !== mapId) return;
+                    try {
+                        movePlayerToPassableLocation();
+                    } catch (error) {
+                        console.error('Failed to find a passable teleport location:', error);
+                    } finally {
+                        restoreHook();
+                    }
+                }
+
+                opener.__cheatEventTeleportPending = true;
+                sceneMapPrototype.onMapLoaded = onMapLoaded;
+                timeoutId = opener.setTimeout(restoreHook, 15000);
+                try {
+                    opener.$gamePlayer.reserveTransfer(mapId, eventX, eventY, 2, 0);
+                } catch (error) {
+                    restoreHook();
+                    console.error('Teleport request failed:', error);
+                    return;
+                }
                 $('#eventSearch').hide();
             });
             $(document).on('click', '#eventSearch', function (event) {
