@@ -903,6 +903,7 @@
                     var itemIndex = switchRow.children('.itemName').children('.index').text() || id;
                     PrevValue = switchRow.children('.itemName').children('.itemHas').attr('data-has');
                     switchRow.html('<span class="itemName"><b class="index">' + itemIndex + '</b><b class="itemHas" data-has="' + inPosession + '">(' + showPosession + ')</b>' + inName + '</span><a href="javascript:void(0);" draggable="false" class="boolean" data-id="' + id + '" data-name="' + inName + '" data-type="' + fileType + '">' + buttonText + '</a>');
+                    addItemLockButton(switchRow);
 
                     if (inPosession == "0" | inPosession == "false") {
                         inPosession = "False";
@@ -921,6 +922,9 @@
                         var itemIndex = $(this).children('.itemName').children('.index').text();
                         var indexMarkup = itemIndex ? '<b class="index">' + itemIndex + '</b>' : '';
                         $(this).html('<a href="javascript:void(0);" draggable="false" class="addToFav"></a><span class="itemName">' + indexMarkup + '<b class="itemHas" data-has="' + inPosession + '">(' + inPosession + ')</b>' + inName + '</span><a href="javascript:void(0);" draggable="false" class="addToItem">+' + easyEdit + '</a><a href="javascript:void(0);" draggable="false" class="removeFromItem">-' + easyEdit + '</a><a href="javascript:void(0);" draggable="false" class="' + buttonClass + '" data-id="' + id + '" data-name="' + inName + '" data-type="' + fileType + '">' + buttonText + '</a>');
+                        if (fileType === 'system.json' || fileType === 'items.json' || fileType === 'weapons.json') {
+                            addItemLockButton($(this));
+                        }
                     });
                 }
                 log(inName, logType, PrevValue, inPosession, id);
@@ -1398,6 +1402,9 @@ function populateItems(file, target, isSwitch) {
                 );
             }
         });
+        $(target).children('.item').each(function () {
+            addItemLockButton($(this));
+        });
 
         // Keep gold display in sync
         refreshGold();
@@ -1433,6 +1440,11 @@ function populateItems(file, target, isSwitch) {
                         '</div>'
                     );
                 });
+                if (fileType === 'weapons.json' || fileType === 'items.json') {
+                    $(target).children('.item').each(function () {
+                        addItemLockButton($(this));
+                    });
+                }
 
                 // Keep gold display in sync
                 refreshGold();
@@ -1942,6 +1954,45 @@ function populateItems(file, target, isSwitch) {
         var clipboard = gui.Clipboard.get();
 
         var FrozenItems = [];
+        function frozenTargetIndex(id, fileType, targetClass) {
+            return FrozenItems.findIndex(function (entry) {
+                return String(entry[0]) === String(id) && entry[2] === fileType && entry[3] === targetClass;
+            });
+        }
+        function syncItemLockButton(row) {
+            var valueTarget = row.children('.itemName').children('.itemHas');
+            var freezeTarget = row.children('a[data-id][data-type]').last();
+            var button = row.children('.itemLockButton');
+            if (!valueTarget.length || !freezeTarget.length) return;
+            var locked = frozenTargetIndex(freezeTarget.attr('data-id'), freezeTarget.attr('data-type'), freezeTarget.attr('class')) !== -1;
+            valueTarget.toggleClass('frozenValue', locked);
+            if (button.length) {
+                button.text(locked ? 'Unlock' : 'Lock').attr('aria-pressed', locked ? 'true' : 'false');
+            }
+        }
+        function addItemLockButton(row) {
+            var freezeTarget = row.children('a[data-id][data-type]').last();
+            var fileType = freezeTarget.attr('data-type');
+            if (!freezeTarget.length || (fileType !== 'system.json' && fileType !== 'items.json' && fileType !== 'weapons.json')) return;
+            row.addClass('lockableItem');
+            if (!row.children('.itemLockButton').length) {
+                $('<button type="button" class="itemLockButton" aria-pressed="false">Lock</button>').appendTo(row);
+            }
+            syncItemLockButton(row);
+        }
+        function toggleItemLock(valueTarget, freezeTarget) {
+            var id = freezeTarget.attr('data-id');
+            var fileType = freezeTarget.attr('data-type');
+            var targetClass = freezeTarget.attr('class');
+            var existingIndex = frozenTargetIndex(id, fileType, targetClass);
+            if (existingIndex === -1) {
+                FrozenItems.push([id, valueTarget.attr('data-has'), fileType, targetClass]);
+            } else {
+                FrozenItems.splice(existingIndex, 1);
+            }
+            var row = valueTarget.closest('.item');
+            syncItemLockButton(row);
+        }
         setInterval(function () {
             $.each(FrozenItems, function (index, value) {
                 //ItemID, Value, Type, Switch/Variable/Item
@@ -1965,29 +2016,16 @@ function populateItems(file, target, isSwitch) {
                 openerType[$(this)[0]] = value;
             });
         }, 1000)
-        Array.prototype.indexOfForArrays = function (search) {
-            var searchJson = JSON.stringify(search);
-            var arrJson = this.map(JSON.stringify);
-
-            return arrJson.indexOf(searchJson);
-        };
-        function RemoveFrozenItems(Arr) {
-            if (FrozenItems.indexOfForArrays(Arr) > -1) {
-                FrozenItems.splice(FrozenItems.indexOfForArrays(Arr), 1);
-                RemoveFrozenItems(Arr);
-            }
-        }
+        $(document).on('click', '.itemLockButton', function () {
+            var row = $(this).closest('.item');
+            var valueTarget = row.children('.itemName').children('.itemHas');
+            var freezeTarget = row.children('a[data-id][data-type]').last();
+            toggleItemLock(valueTarget, freezeTarget);
+        });
         $(document).on('click', '.contextMenu li, .contextMenuHelp li', function () {
             switch ($(this).attr('data-type')) {
                 case 'freeze':
-                    var TargetData = [FreezeTarget.attr('data-id'), CopyAmountValue, FreezeTarget.attr('data-type'), FreezeTarget.attr('class')];
-                    if (!$(FrozenItem).hasClass('frozenValue')) {
-                        $(FrozenItem).addClass('frozenValue');
-                        FrozenItems.push(TargetData);
-                    } else {
-                        $(FrozenItem).removeClass('frozenValue');
-                        RemoveFrozenItems(TargetData);
-                    }
+                    toggleItemLock($(FrozenItem), FreezeTarget);
                     //console.info(FrozenItems);
                     break;
                 case 'name':
@@ -2771,6 +2809,33 @@ function populateItems(file, target, isSwitch) {
         margin-bottom: 3px;
         */
         text-indent: 5px;
+    }
+
+    .item.lockableItem {
+        padding-bottom: 21px;
+    }
+
+    .itemLockButton {
+        position: absolute;
+        right: 3px;
+        bottom: 2px;
+        z-index: 1000;
+        min-width: 58px;
+        height: 17px;
+        padding: 0 4px;
+        border: 1px solid #236F98;
+        background-color: #387EA3;
+        color: #0A344A;
+        font: inherit;
+        font-size: 11px;
+        line-height: 15px;
+        cursor: pointer;
+    }
+
+    .itemLockButton[aria-pressed="true"] {
+        background-color: #A33838;
+        border-color: #5F3B3B;
+        color: #FFF;
     }
 
         .item:nth-child(even) {
