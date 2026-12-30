@@ -542,6 +542,7 @@
                         effects: [],
                         hitType: 0,
                         iconIndex: 0,
+                        meta: {},
                         message1: '%1 uses Instant Kill!',
                         message2: '',
                         mpCost: 0,
@@ -561,6 +562,7 @@
                     };
                     skills[skill.id] = skill;
                 }
+                skill.meta = skill.meta || {};
                 return skill;
             }
             function addInstantKillSkillType(actorId, skillTypeId) {
