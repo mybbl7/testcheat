@@ -536,6 +536,29 @@
                 opener.$gameActors.actor(Actor).setParam(ID, parseInt(Value));
             }
             var instantKillSkillNote = '<cheatInstantKillAllEnemies>';
+            function initializeInstantKillSkillCooldownData(skill) {
+                if (!skill.cooldown) skill.cooldown = {};
+                if (!skill.stypeCooldown) skill.stypeCooldown = {};
+                if (skill.globalCooldown === undefined) skill.globalCooldown = 0;
+                if (skill.afterBattleCooldown === undefined) skill.afterBattleCooldown = false;
+                if (skill.cooldownSteps === undefined) skill.cooldownSteps = 1;
+                if (skill.warmup === undefined) skill.warmup = 0;
+                if (skill.bypassCooldown === undefined) skill.bypassCooldown = false;
+                if (typeof skill.cooldownEval !== 'string') skill.cooldownEval = '';
+                if (typeof skill.warmupEval !== 'string') skill.warmupEval = '';
+                if (!skill.cooldownChange) skill.cooldownChange = {};
+                if (!skill.stypeCooldownChange) skill.stypeCooldownChange = {};
+                if (skill.globalCooldownChange === undefined) skill.globalCooldownChange = 0;
+                if (!skill.warmupChange) skill.warmupChange = {};
+                if (!skill.stypeWarmupChange) skill.stypeWarmupChange = {};
+                if (skill.globalWarmupChange === undefined) skill.globalWarmupChange = 0;
+                if (!skill.cooldownDuration) skill.cooldownDuration = {};
+                if (!skill.stypeCooldownDuration) skill.stypeCooldownDuration = {};
+                if (skill.globalCooldownDuration === undefined) skill.globalCooldownDuration = 1;
+                if (!skill.cooldownRate) skill.cooldownRate = {};
+                if (!skill.stypeCooldownRate) skill.stypeCooldownRate = {};
+                if (skill.globalCooldownRate === undefined) skill.globalCooldownRate = 1;
+            }
             function ensureInstantKillSkill() {
                 var skills = opener.$dataSkills;
                 var skill = null;
@@ -575,6 +598,7 @@
                     skills[skill.id] = skill;
                 }
                 skill.meta = skill.meta || {};
+                initializeInstantKillSkillCooldownData(skill);
                 return skill;
             }
             function addInstantKillSkillType(actorId, skillTypeId) {
