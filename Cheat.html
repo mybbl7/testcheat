@@ -196,10 +196,10 @@
                 var sortOrder;
                 if ($(this).attr('data-sort-order') === 'amount') {
                     sortOrder = itemSortOrder[target] === 'amount-desc' ? 'amount-asc' : 'amount-desc';
-                    button.text(sortOrder === 'amount-desc' ? 'Biggest first' : 'Smallest first');
+                    button.attr('title', sortOrder === 'amount-desc' ? 'Sorted largest to smallest; click again for smallest first.' : 'Sorted smallest to largest; click again for largest first.');
                 } else {
                     sortOrder = 'default';
-                    button.text('Biggest first');
+                    button.attr('title', 'Sort by amount; click again to reverse the order.');
                 }
                 itemSortOrder[target] = sortOrder;
                 sortItems(target, sortOrder);
@@ -3388,26 +3388,26 @@ function populateItems(file, target, isSwitch) {
     <div class="right">
         <div id="weaponLoader">
             <div class="itemSortControls">
-                <button type="button" class="itemSortButton" data-sort-target="#weaponLoader" data-sort-order="amount">Biggest first</button>
-                <button type="button" class="itemSortButton" data-sort-target="#weaponLoader" data-sort-order="default">Default order</button>
+                <button type="button" class="itemSortButton" data-sort-target="#weaponLoader" data-sort-order="default">Index order</button>
+                <button type="button" class="itemSortButton" data-sort-target="#weaponLoader" data-sort-order="amount" title="Sort by amount; click again to reverse the order.">Sort by amount</button>
             </div>
         </div>
         <div id="armorLoader">
             <div class="itemSortControls">
-                <button type="button" class="itemSortButton" data-sort-target="#armorLoader" data-sort-order="amount">Biggest first</button>
-                <button type="button" class="itemSortButton" data-sort-target="#armorLoader" data-sort-order="default">Default order</button>
+                <button type="button" class="itemSortButton" data-sort-target="#armorLoader" data-sort-order="default">Index order</button>
+                <button type="button" class="itemSortButton" data-sort-target="#armorLoader" data-sort-order="amount" title="Sort by amount; click again to reverse the order.">Sort by amount</button>
             </div>
         </div>
         <div id="itemLoader">
             <div class="itemSortControls">
-                <button type="button" class="itemSortButton" data-sort-target="#itemLoader" data-sort-order="amount">Biggest first</button>
-                <button type="button" class="itemSortButton" data-sort-target="#itemLoader" data-sort-order="default">Default order</button>
+                <button type="button" class="itemSortButton" data-sort-target="#itemLoader" data-sort-order="default">Index order</button>
+                <button type="button" class="itemSortButton" data-sort-target="#itemLoader" data-sort-order="amount" title="Sort by amount; click again to reverse the order.">Sort by amount</button>
             </div>
         </div>
         <div id="variableLoader">
             <div class="itemSortControls">
-                <button type="button" class="itemSortButton" data-sort-target="#variableLoader" data-sort-order="amount">Biggest first</button>
-                <button type="button" class="itemSortButton" data-sort-target="#variableLoader" data-sort-order="default">Default order</button>
+                <button type="button" class="itemSortButton" data-sort-target="#variableLoader" data-sort-order="default">Index order</button>
+                <button type="button" class="itemSortButton" data-sort-target="#variableLoader" data-sort-order="amount" title="Sort by amount; click again to reverse the order.">Sort by amount</button>
             </div>
         </div>
         <div id="switchLoader"></div>
